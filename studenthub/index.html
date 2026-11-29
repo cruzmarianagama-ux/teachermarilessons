@@ -23,7 +23,10 @@
   body { font-family: 'Poppins', sans-serif; }
   button { font-family: 'Poppins', sans-serif; }
 </style>
-</head>
+<style>
+.hub-nav {display:flex;flex-wrap:wrap;gap:8px}.hub-directory{background:white;border-radius:16px;padding:22px;margin-bottom:20px;color:#1d1050}.hub-directory button,.hub-directory select,.hub-directory input{font:inherit;padding:8px;border:1px solid #dcd3ed;border-radius:8px;background:white;color:#1d1050}.hub-filters,.hub-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.hub-row{padding:12px 0;border-bottom:1px solid #eee}.hub-row b{flex:1}.hub-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px}.hub-cards .hub-row{border:1px solid #ddd;border-radius:12px;padding:12px}.hub-cards .hub-row b{flex-basis:100%}
+@media(min-width:1000px){.hub-shell{padding-left:210px}.hub-nav{position:fixed;top:0;bottom:0;left:0;width:210px;background:#1d1050!important;z-index:101;flex-flow:column nowrap!important;overflow:auto;border-radius:0!important;padding:24px 12px!important}.hub-nav:before{content:'Teacher Mari Lessons';color:white;font-weight:bold;margin:12px 0 20px}.hub-nav button{text-align:left;color:white!important;background:#372768!important}}
+</style></head>
 <body>
 <div id="root"></div>
 <script type="text/babel">
@@ -1725,6 +1728,43 @@ function StudentPracticeHub({ student, dark, lessonRecordId=null, activityDate=n
   </div></div>;
 }
 
+function dataHub(date = new Date()) {
+  return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
+}
+function prazoHub(date, meses) {
+  const dia = date.getDate();
+  const fim = new Date(date.getFullYear(), date.getMonth()+meses+1, 0);
+  fim.setDate(Math.min(dia, fim.getDate()));
+  return dataHub(fim);
+}
+function DiretorioHub({students, buscar, abrir, atualizar}) {
+  const [filtro,setFiltro]=useState("ativo"), [nivel,setNivel]=useState(""), [modo,setModo]=useState(""), [cards,setCards]=useState(false);
+  const [ocupado,setOcupado]=useState(false), [erro,setErro]=useState("");
+  const perto = a => a.enrollment_status==="inativo" && a.pausa_prazo <= prazoHub(new Date(),1);
+  async function mudar(a,acao) {
+    if(!acao || ocupado) return;
+    const hoje=dataHub();
+    let patch={};
+    if(acao==="inativo") patch={enrollment_status:acao,pausa_inicio:hoje,pausa_prazo:prazoHub(new Date(),6)};
+    if(acao==="ativo") patch={enrollment_status:acao,pausa_inicio:null,pausa_prazo:null,retorno_previsto:null,motivo_pausa:null};
+    if(acao==="prorrogar") {
+      const prazo=prompt("Nova data final (AAAA-MM-DD)",prazoHub(new Date(),6));
+      if(!prazo) return;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(prazo)||prazo<=a.pausa_prazo||prazo<=hoje){setErro("Informe uma data posterior ao prazo atual e a hoje.");return;}
+      patch={pausa_prazo:prazo};
+    }
+    if(!confirm("Confirmar alteração para "+a.nome+"?")) return;
+    setOcupado(true);setErro("");
+    try {
+      const {error,data}=await supabase.from("students").update(patch).eq("id",a.id).eq("enrollment_status",a.enrollment_status).select("id").single();
+      if(error||!data) throw new Error("Confira o cadastro e tente novamente.");
+      await atualizar();
+    } catch(e){setErro(e.message);} finally{setOcupado(false);}
+  }
+  const lista=students.filter(a=>(!filtro|| (filtro==="prazo"?perto(a):a.enrollment_status===filtro))&&(!nivel||a.nivel===nivel)&&(!modo||a.turmas?.modalidade===modo)&&a.nome.toLocaleLowerCase().includes(buscar.trim().toLocaleLowerCase()));
+  return <section className="hub-directory"><h2>Alunos e turmas</h2>{students.some(perto)&&<button onClick={()=>setFiltro("prazo")}>Revisar pausas próximas do prazo ({students.filter(perto).length})</button>}<div className="hub-filters"><select aria-label="Situação da matrícula" value={filtro} onChange={e=>setFiltro(e.target.value)}>{Object.entries({"":"Todos",ativo:"Ativos",inativo:"Inativos",prazo:"Próximos do prazo",arquivado:"Arquivados"}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>{[[nivel,setNivel,"Todos os níveis",students.map(a=>a.nivel)],[modo,setModo,"Todas as modalidades",students.map(a=>a.turmas?.modalidade)]].map(([v,set,label,items])=><select key={label} aria-label={label} value={v} onChange={e=>set(e.target.value)}><option value="">{label}</option>{[...new Set(items.filter(Boolean))].sort().map(k=><option key={k}>{k}</option>)}</select>)}<button onClick={()=>setCards(!cards)}>{cards?"Mostrar lista":"Mostrar cards"}</button></div>{erro&&<p role="alert">{erro}</p>}<div className={cards?"hub-cards":""}>{lista.map(a=><div key={a.id} className="hub-row"><b>{a.nome}</b><span>{a.nivel} · {a.turmas?.modalidade}</span><span>{a.enrollment_status}{a.pausa_prazo?" · "+a.pausa_prazo.split("-").reverse().join("/"):""}</span><button onClick={()=>abrir(a)}>Abrir portal</button><select aria-label={"Gerenciar "+a.nome} disabled={ocupado} value="" onChange={e=>mudar(a,e.target.value)}><option value="">Ações</option>{a.enrollment_status==="ativo"?<option value="inativo">Iniciar pausa</option>:<option value="ativo">Reativar</option>}{a.enrollment_status==="inativo"&&<option value="prorrogar">Prorrogar pausa</option>}</select></div>)}</div>{lista.length===0&&<p>Nenhum aluno neste filtro.</p>}</section>;
+}
+
 function AdminPanel({ onLogout, onSelectStudent, session }) {
   const [pixForm, setPixForm] = useState({ chave: "", nome: "MARIANA CRUZ", cidade: "" });
   const [pixSalvo, setPixSalvo] = useState(false);
@@ -2399,7 +2439,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
   }, [cobrancasAbertoLista, reposicoesPendentesLista, pagamentosAConfirmar]);
 
   return (
-    <div style={{ minHeight: "100vh", width: "100%", background: palette.cream }}>
+    <div className="hub-shell" style={{ minHeight: "100vh", width: "100%", background: palette.cream }}>
       {/* ── HEADER HORIZONTAL ── */}
       <div style={{ background: palette.purple, padding: "0 24px", position: "sticky", top: 0, zIndex: 100, boxShadow: "0 2px 12px rgba(29,16,80,0.18)" }}>
         <div style={{ maxWidth: "1100px", margin: "0 auto", display: "flex", alignItems: "center", gap: "14px", height: "60px" }}>
@@ -2457,7 +2497,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
         )}
 
         {/* ── TABS ── */}
-        <div style={{ display: "flex", gap: "6px", marginBottom: "20px", flexWrap: "wrap", background: "#FFF", borderRadius: "14px", padding: "8px 10px", boxShadow: "0 2px 8px rgba(29,16,80,0.06)" }}>
+        <div className="hub-nav" style={{ display: "flex", gap: "6px", marginBottom: "20px", flexWrap: "wrap", background: "#FFF", borderRadius: "14px", padding: "8px 10px", boxShadow: "0 2px 8px rgba(29,16,80,0.06)" }}>
           {[
             { id: "alunos", label: "🎓 Portais", badge: null },
             { id: "aulasHoje", label: "📅 Aulas de Hoje", badge: aulasHoje.filter(a => { const [h,m]=(a.horario||"00:00").split(":").map(Number); return (new Date().getHours()*60+new Date().getMinutes())>h*60+m && a.status==="agendada"; }).length || null },
@@ -2768,6 +2808,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
         {abaAdmin === "alunos" && (
         <React.Fragment>
 
+        <DiretorioHub students={students} buscar={buscaTurma} abrir={onSelectStudent} atualizar={carregarAlunos} />
         {/* ── MINHA CHAVE PIX ── */}
         <div style={{ background: "#FFF", borderRadius: "12px", border: `1.5px solid ${pixSalvo ? "#EEE8FC" : palette.orange}`, padding: "12px 16px", marginBottom: "16px", fontFamily: "'Poppins', sans-serif", boxShadow: "0 1px 4px rgba(29,16,80,0.04)" }}>
           <div onClick={() => setPixAberto(!pixAberto)} style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }}>
