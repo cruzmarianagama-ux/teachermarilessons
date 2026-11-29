@@ -14,7 +14,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.28.5/babel.min.js"></script>
 <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <style>
@@ -23,7 +23,12 @@
   body { font-family: 'Poppins', sans-serif; }
   button { font-family: 'Poppins', sans-serif; }
 </style>
-</head>
+<style>
+.hub-menu-toggle{display:none;padding:10px 15px;margin-bottom:12px;border:0;border-radius:8px;background:#1D1050;color:white;font-weight:bold}.hub-nav button[aria-current="page"]{background:#6550a3!important;color:white!important;border-left:3px solid #FF5C23!important}.hub-directory h2{font-size:22px}.hub-directory button:focus-visible,.hub-directory select:focus-visible{outline:2px solid #FF5C23}.hub-nav {display:flex;flex-wrap:wrap;gap:8px}.hub-directory{background:white;border-radius:16px;padding:22px;margin-bottom:20px;color:#1d1050}.hub-directory button,.hub-directory select,.hub-directory input{font:inherit;padding:8px;border:1px solid #dcd3ed;border-radius:8px;background:white;color:#1d1050}.hub-filters,.hub-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.hub-row{padding:12px 0;border-bottom:1px solid #eee}.hub-row b{flex:1}.hub-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px}.hub-cards .hub-row{border:1px solid #ddd;border-radius:12px;padding:12px}.hub-cards .hub-row b{flex-basis:100%}
+@media(max-width:999px){.hub-menu-toggle{display:block}.hub-nav:not(.hub-nav-open){display:none!important}.hub-directory{padding:14px}.hub-row b{flex-basis:100%}.hub-directory select{max-width:100%}}@media(min-width:1000px){.hub-shell{padding-left:210px}.hub-nav{position:fixed;top:0;bottom:0;left:0;width:210px;background:#1d1050!important;z-index:101;flex-flow:column nowrap!important;overflow:auto;border-radius:0!important;padding:24px 12px!important}.hub-nav:before{content:'Teacher Mari Lessons';color:white;font-weight:bold;margin:12px 0 20px}.hub-nav button{text-align:left;color:white!important;background:#372768!important}}
+</style><style>
+.hub-nav-group{width:100%;color:#B4A1FF;font-size:10px;letter-spacing:1px;text-transform:uppercase;padding:18px 12px 4px;font-weight:600}.hub-status{padding:4px 9px;border-radius:20px;font-size:12px;font-weight:600}.hub-status-ativo{background:#e6f5ed;color:#04392F}.hub-status-inativo{background:#fff0d8;color:#90600d}.hub-status-arquivado{background:#efedf2;color:#655b70}.hub-stats{margin:16px 0}.hub-stats button,.hub-stat{flex:1;min-width:125px;padding:15px;background:#f5f1fc;border:1px solid #e5ddef;border-radius:12px;text-align:left}.hub-stats b{display:block;font-size:26px}.hub-alert{margin-bottom:14px;background:#fff2e4!important}.hub-group{padding:12px;border:1px solid #e6def1;border-radius:12px;margin:8px 0}.hub-group summary{cursor:pointer;font-weight:600}.hub-directory [role="alert"]{color:#a52222;padding:12px}.hub-directory [role="status"]{color:#04392F;padding:12px}
+</style></head>
 <body>
 <div id="root"></div>
 <script type="text/babel">
@@ -1725,6 +1730,226 @@ function StudentPracticeHub({ student, dark, lessonRecordId=null, activityDate=n
   </div></div>;
 }
 
+function dataHub(date = new Date()) {
+  return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
+}
+function prazoHub(date, meses) {
+  const dia = date.getDate();
+  const fim = new Date(date.getFullYear(), date.getMonth()+meses+1, 0);
+  fim.setDate(Math.min(dia, fim.getDate()));
+  return dataHub(fim);
+}
+function dataHubValida(valor) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const data = new Date(valor + "T12:00:00");
+  return Number.isFinite(data.getTime()) && dataHub(data) === valor;
+}
+function statusMatricula(aluno) {
+  return aluno.enrollment_status || "ativo";
+}
+function pertoDoPrazo(aluno, dias = 30) {
+  if (statusMatricula(aluno) !== "inativo" || !dataHubValida(aluno.pausa_prazo)) return false;
+  const limite = new Date();
+  limite.setDate(limite.getDate() + dias);
+  return aluno.pausa_prazo <= dataHub(limite);
+}
+function normalizarBusca(valor) {
+  return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+}
+async function lerPaginasHub(tabela, filtrar = consulta => consulta) {
+  const linhas = [];
+  for (let inicio = 0; ; inicio += 500) {
+    const { data, error } = await filtrar(supabase.from(tabela).select("*")).order("id").range(inicio, inicio + 499);
+    if (error) throw new Error("Não foi possível carregar " + tabela + ": " + error.message);
+    linhas.push(...(data || []));
+    if (!data || data.length < 500) return linhas;
+  }
+}
+async function historicoHub(aluno) {
+  const resultado = { versao: 1, exportadoEm: new Date().toISOString(), aluno };
+  const individual = ["student_enrollment_history", "homework_status", "practice_activities", "practice_attempts", "practice_answers", "flashcard_decks", "flashcard_progress"];
+  for (const tabela of individual) {
+    resultado[tabela] = await lerPaginasHub(tabela, consulta => consulta.eq("student_id", aluno.id));
+  }
+  for (const tabela of ["lessons", "lesson_records", "billing"]) {
+    const individuais = await lerPaginasHub(tabela, consulta => consulta.eq("student_id", aluno.id));
+    const turma = aluno.turma_id ? await lerPaginasHub(tabela, consulta => consulta.eq("turma_id", aluno.turma_id)) : [];
+    resultado[tabela] = [...new Map([...individuais, ...turma].map(linha => [linha.id, linha])).values()];
+  }
+  resultado.turmas = aluno.turma_id ? await lerPaginasHub("turmas", consulta => consulta.eq("id", aluno.turma_id)) : [];
+  for (const [tabela, campo, ids] of [
+    ["practice_questions", "activity_id", resultado.practice_activities.map(linha => linha.id)],
+    ["flashcards", "deck_id", resultado.flashcard_decks.map(linha => linha.id)]
+  ]) {
+    resultado[tabela] = [];
+    for (let inicio = 0; inicio < ids.length; inicio += 100) {
+      resultado[tabela].push(...await lerPaginasHub(tabela, consulta => consulta.in(campo, ids.slice(inicio, inicio + 100))));
+    }
+  }
+  return resultado;
+}
+function baixarHistoricoHub(dados) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "historico-" + dados.aluno.id + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function pdfHistoricoHub(dados) {
+  if (!window.jspdf?.jsPDF) throw new Error("O gerador de PDF não carregou. Confira a conexão e tente novamente.");
+  const doc = new window.jspdf.jsPDF();
+  let y = 22;
+  const texto = (valor, destaque = false) => {
+    doc.setFont("helvetica", destaque ? "bold" : "normal");
+    doc.setFontSize(destaque ? 12 : 9);
+    const linhas = doc.splitTextToSize(String(valor), 180);
+    for (const linha of linhas) {
+      if (y > 279) { doc.addPage(); y = 20; }
+      doc.text(linha, 15, y);
+      y += destaque ? 7 : 5;
+    }
+  };
+  doc.setTextColor(29, 16, 80);
+  texto("Teacher Mari Lessons - Histórico do aluno", true);
+  texto(dados.aluno.nome, true);
+  texto("Exportado em " + new Date(dados.exportadoEm).toLocaleString("pt-BR"));
+  texto("Matrícula: " + statusMatricula(dados.aluno));
+  for (const [tabela, valor] of Object.entries(dados)) {
+    if (tabela === "versao" || tabela === "exportadoEm") continue;
+    y += 4;
+    texto(tabela, true);
+    const registros = Array.isArray(valor) ? valor : [valor];
+    if (!registros.length) texto("Sem registros.");
+    for (const registro of registros) {
+      for (const [campo, conteudo] of Object.entries(registro)) {
+        if (conteudo === null || conteudo === "") continue;
+        texto(campo + ": " + (typeof conteudo === "object" ? JSON.stringify(conteudo) : conteudo));
+      }
+      y += 4;
+    }
+  }
+  doc.save("historico-" + dados.aluno.id + ".pdf");
+}
+function DiretorioHub({ students, buscar, abrir, atualizar }) {
+  const [filtro, setFiltro] = useState("ativo");
+  const [nivel, setNivel] = useState("");
+  const [modalidade, setModalidade] = useState("");
+  const [cards, setCards] = useState(false);
+  const [ordem, setOrdem] = useState("az");
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState("");
+  const [mensagem, setMensagem] = useState("");
+  const emOperacao = React.useRef(false);
+  const rotulos = { ativo: "Ativo", inativo: "Inativo", arquivado: "Arquivado" };
+
+  async function mudar(aluno, acao) {
+    if (!acao || emOperacao.current) return;
+    let patch = {};
+    const hoje = dataHub();
+    setErro("");
+    setMensagem("");
+    if (acao === "inativo") {
+      const motivo = prompt("Motivo da pausa (opcional)", "");
+      if (motivo === null) return;
+      const retorno = prompt("Previsão de retorno (AAAA-MM-DD, opcional)", "");
+      if (retorno === null) return;
+      if (retorno && (!dataHubValida(retorno) || retorno < hoje)) {
+        setErro("Informe uma previsão de retorno válida a partir de hoje.");
+        return;
+      }
+      patch = { enrollment_status: "inativo", pausa_inicio: hoje, pausa_prazo: prazoHub(new Date(), 6), motivo_pausa: motivo || null, retorno_previsto: retorno || null };
+    }
+    if (acao === "ativo") patch = { enrollment_status: "ativo" };
+    if (acao === "arquivado") patch = { enrollment_status: "arquivado" };
+    if (acao === "prorrogar") {
+      const prazo = prompt("Nova data final (AAAA-MM-DD)", prazoHub(new Date(), 6));
+      if (!prazo) return;
+      if (!dataHubValida(prazo) || prazo <= aluno.pausa_prazo || prazo <= hoje) {
+        setErro("Informe uma data válida posterior ao prazo atual e a hoje.");
+        return;
+      }
+      patch = { pausa_prazo: prazo };
+    }
+    const exportar = acao === "exportar" || acao === "pdf";
+    if (!exportar && !confirm("Confirmar alteração da matrícula de " + aluno.nome + "?")) return;
+    emOperacao.current = true;
+    setOcupado(true);
+    try {
+      if (exportar) {
+        const dados = await historicoHub(aluno);
+        if (acao === "pdf") pdfHistoricoHub(dados);
+        else baixarHistoricoHub(dados);
+        setMensagem("Histórico exportado.");
+        return;
+      }
+      const { data, error } = await supabase.from("students").update(patch)
+        .eq("id", aluno.id).eq("enrollment_status", statusMatricula(aluno)).select("id").single();
+      if (error || !data) throw new Error("A alteração não foi confirmada. Atualize a lista e tente novamente.");
+      await atualizar();
+      setMensagem("Matrícula atualizada.");
+    } catch (e) {
+      setErro(e.message || "Não foi possível concluir a operação. Tente novamente.");
+    } finally {
+      emOperacao.current = false;
+      setOcupado(false);
+    }
+  }
+  const termo = normalizarBusca(buscar.trim());
+  const lista = students.filter(aluno =>
+    (!filtro || (filtro === "prazo" ? pertoDoPrazo(aluno) : statusMatricula(aluno) === filtro)) &&
+    (!nivel || aluno.nivel === nivel) && (!modalidade || aluno.turmas?.modalidade === modalidade) &&
+    normalizarBusca(aluno.nome).includes(termo)
+  ).sort((a, b) => ordem === "za" ? b.nome.localeCompare(a.nome, "pt-BR") : a.nome.localeCompare(b.nome, "pt-BR"));
+  const grupos = new Map();
+  for (const aluno of lista) {
+    const chave = aluno.turma_id || aluno.id;
+    if (!grupos.has(chave)) grupos.set(chave, []);
+    grupos.get(chave).push(aluno);
+  }
+  function linha(aluno) {
+    return <div key={aluno.id} className="hub-row">
+      <b>{aluno.nome}</b>
+      <span>{aluno.nivel} · {aluno.turmas?.modalidade || "Individual"}</span>
+      <span className={"hub-status hub-status-" + statusMatricula(aluno)}>{rotulos[statusMatricula(aluno)]}</span>
+      {statusMatricula(aluno) === "inativo" && <span>Prazo de acesso {aluno.pausa_prazo?.split("-").reverse().join("/")}</span>}
+      <button onClick={() => abrir(aluno)}>{statusMatricula(aluno) === "arquivado" ? "Ver histórico" : "Abrir portal"}</button>
+      <select aria-label={"Gerenciar " + aluno.nome} disabled={ocupado} value="" onChange={e => mudar(aluno, e.target.value)}>
+        <option value="">Ações</option>
+        {statusMatricula(aluno) === "ativo" ? <option value="inativo">Iniciar pausa</option> : <option value="ativo">Reativar</option>}
+        {statusMatricula(aluno) === "inativo" && <option value="prorrogar">Prorrogar pausa</option>}
+        {statusMatricula(aluno) === "inativo" && <option value="arquivado">Arquivar</option>}
+        <option value="exportar">Exportar histórico (JSON)</option>
+        <option value="pdf">Exportar histórico (PDF)</option>
+      </select>
+    </div>;
+  }
+  return <section className="hub-directory" aria-busy={ocupado}>
+    <h2>Alunos e turmas</h2>
+    <div className="hub-filters hub-stats">
+      {Object.entries(rotulos).map(([chave, rotulo]) => <button key={chave} onClick={() => setFiltro(chave)}>
+        <b>{students.filter(aluno => statusMatricula(aluno) === chave).length}</b>{rotulo === "Ativo" ? "Ativos" : rotulo === "Inativo" ? "Inativos" : "Arquivados"}
+      </button>)}
+      <div className="hub-stat"><b>{new Set(students.filter(aluno => statusMatricula(aluno) === "ativo").map(aluno => aluno.turma_id || aluno.id)).size}</b>Turmas ativas</div>
+    </div>
+    {students.some(aluno => pertoDoPrazo(aluno)) && <button className="hub-alert" onClick={() => setFiltro("prazo")}>Revisar pausas próximas do prazo ({students.filter(aluno => pertoDoPrazo(aluno)).length})</button>}
+    <div className="hub-filters">
+      <select aria-label="Situação da matrícula" value={filtro} onChange={e => setFiltro(e.target.value)}>
+        {Object.entries({ "": "Todos", ativo: "Ativos", inativo: "Inativos", prazo: "Próximos do prazo", arquivado: "Arquivados" }).map(([chave, rotulo]) => <option key={chave} value={chave}>{rotulo}</option>)}
+      </select>
+      <select aria-label="Nível" value={nivel} onChange={e => setNivel(e.target.value)}><option value="">Todos os níveis</option>{[...new Set(students.map(aluno => aluno.nivel).filter(Boolean))].sort().map(valor => <option key={valor}>{valor}</option>)}</select>
+      <select aria-label="Modalidade" value={modalidade} onChange={e => setModalidade(e.target.value)}><option value="">Todas as modalidades</option>{[...new Set(students.map(aluno => aluno.turmas?.modalidade).filter(Boolean))].sort().map(valor => <option key={valor}>{valor}</option>)}</select>
+      <select aria-label="Ordenar alunos" value={ordem} onChange={e => setOrdem(e.target.value)}><option value="az">A–Z</option><option value="za">Z–A</option></select>
+      <button onClick={() => setCards(!cards)}>{cards ? "Mostrar lista" : "Mostrar cards"}</button>
+      <button disabled={ocupado} onClick={async () => { try { await atualizar(); } catch (e) { setErro(e.message); } }}>Atualizar</button>
+    </div>
+    {erro && <p role="alert">{erro}</p>}{mensagem && <p role="status">{mensagem}</p>}
+    <div className={cards ? "hub-cards" : ""}>{[...grupos.entries()].map(([chave, alunos]) => alunos.length > 1 ?
+      <details key={chave} className="hub-group"><summary>{alunos.map(aluno => aluno.nome.split(" ")[0]).join(" + ")} · {alunos.length} alunos</summary>{alunos.map(linha)}</details> : linha(alunos[0]))}</div>
+    {!lista.length && <p>Nenhum aluno neste filtro.</p>}
+  </section>;
+}
+
 function AdminPanel({ onLogout, onSelectStudent, session }) {
   const [pixForm, setPixForm] = useState({ chave: "", nome: "MARIANA CRUZ", cidade: "" });
   const [pixSalvo, setPixSalvo] = useState(false);
@@ -1773,6 +1998,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
   };
   const { useEffect } = React;
   const [abaAdmin, setAbaAdmin] = useState("alunos");
+  const [menuAberto,setMenuAberto]=useState(false);
   const [materiaisAdmin, setMateriaisAdmin] = useState([]);
   const [nivelSelecionado, setNivelSelecionado] = useState(null);
   const [mostrarFormMaterial, setMostrarFormMaterial] = useState(false);
@@ -1783,7 +2009,9 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
   const [importando, setImportando] = useState(false);
   const [modalImportarAberto, setModalImportarAberto] = useState(false);
   const [backupAutoStatus, setBackupAutoStatus] = useState(""); // "ok" | "erro" | ""
-  const [students, setStudents] = useState([]);
+  const [todosAlunos, setStudents] = useState([]);
+  const [erroCargaAlunos, setErroCargaAlunos] = useState("");
+  const students = React.useMemo(()=>todosAlunos.filter(a=>a.enrollment_status==="ativo"),[todosAlunos]);
   const [carregando, setCarregando] = useState(true);
   const [mostrarForm, setMostrarForm] = useState(false);
   const [diasSemAula, setDiasSemAula] = useState({});
@@ -1873,7 +2101,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
 
     // Agrupa turmas -> alunos pra poder juntar nome do aluno em cobranças/reposições
     const alunosPorTurma = new Map();
-    (students || []).forEach((s) => {
+    (todosAlunos || []).forEach((s) => {
       if (!s.turma_id) return;
       if (!alunosPorTurma.has(s.turma_id)) alunosPorTurma.set(s.turma_id, []);
       alunosPorTurma.get(s.turma_id).push(s);
@@ -2023,7 +2251,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
     setAulasAmanha(construirAulas(diaAmanha, amanhaISO));
   };
 
-  useEffect(() => { if (students.length > 0) carregarDashboardAdmin(); }, [students, tickRelogio]);
+  useEffect(() => { if (students.length > 0) carregarDashboardAdmin(); }, [students, todosAlunos, tickRelogio]);
 
   // Aniversariantes: extrai do students (que já tem nascimento carregado)
   const aniversariantes = (() => {
@@ -2051,12 +2279,20 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
 
   const carregarAlunos = async () => {
     setCarregando(true);
-    const { data } = await supabase.from("students").select("*, turmas(modalidade, dias_horarios, frequencia, unidade_atual, data_fim)").order("nome");
-    setStudents(data || []);
-    setCarregando(false);
+    try {
+      const { data, error } = await supabase.from("students").select("*, turmas(modalidade, dias_horarios, frequencia, unidade_atual, data_fim)").order("nome");
+      if (error) throw new Error("Não foi possível carregar os alunos. Confira a conexão e tente novamente.");
+      setStudents(data || []);
+      setErroCargaAlunos("");
+    } catch (error) {
+      setErroCargaAlunos(error.message);
+      throw error;
+    } finally {
+      setCarregando(false);
+    }
   };
 
-  useEffect(() => { carregarAlunos(); carregarDiasSemAula(); carregarAvisos(); carregarMateriaisAdmin(); }, []);
+  useEffect(() => { carregarAlunos().catch(console.error); carregarDiasSemAula(); carregarAvisos(); carregarMateriaisAdmin(); }, []);
 
   // Backup automático semanal — roda silenciosamente ao abrir o painel
   useEffect(() => {
@@ -2399,11 +2635,11 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
   }, [cobrancasAbertoLista, reposicoesPendentesLista, pagamentosAConfirmar]);
 
   return (
-    <div style={{ minHeight: "100vh", width: "100%", background: palette.cream }}>
+    <div className="hub-shell" style={{ minHeight: "100vh", width: "100%", background: palette.cream }}>
       {/* ── HEADER HORIZONTAL ── */}
       <div style={{ background: palette.purple, padding: "0 24px", position: "sticky", top: 0, zIndex: 100, boxShadow: "0 2px 12px rgba(29,16,80,0.18)" }}>
         <div style={{ maxWidth: "1100px", margin: "0 auto", display: "flex", alignItems: "center", gap: "14px", height: "60px" }}>
-          <img src={LOGO} alt="Teacher Mari" style={{ height: "32px", objectFit: "contain", flexShrink: 0 }} />
+          <img src={LOGO} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = "data:image/png;base64," + LOGO_PDF_B64; }} alt="Teacher Mari" style={{ height: "32px", objectFit: "contain", flexShrink: 0 }} />
           {abaAdmin === "alunos" && (
             <div style={{ position: "relative", flex: 1, maxWidth: "300px" }}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
@@ -2457,21 +2693,25 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
         )}
 
         {/* ── TABS ── */}
-        <div style={{ display: "flex", gap: "6px", marginBottom: "20px", flexWrap: "wrap", background: "#FFF", borderRadius: "14px", padding: "8px 10px", boxShadow: "0 2px 8px rgba(29,16,80,0.06)" }}>
+        <button className="hub-menu-toggle" onClick={()=>setMenuAberto(!menuAberto)}>{menuAberto?"Fechar menu":"☰ Menu"}</button>
+        <div className={"hub-nav "+(menuAberto?"hub-nav-open":"")} style={{ display: "flex", gap: "6px", marginBottom: "20px", flexWrap: "wrap", background: "#FFF", borderRadius: "14px", padding: "8px 10px", boxShadow: "0 2px 8px rgba(29,16,80,0.06)" }}>
           {[
-            { id: "alunos", label: "🎓 Portais", badge: null },
+            { id: "visao", label: "Visão geral", grupo: "Gestão" },
+            { id: "alunos", label: "Alunos e turmas", badge: null },
             { id: "aulasHoje", label: "📅 Aulas de Hoje", badge: aulasHoje.filter(a => { const [h,m]=(a.horario||"00:00").split(":").map(Number); return (new Date().getHours()*60+new Date().getMinutes())>h*60+m && a.status==="agendada"; }).length || null },
             { id: "calendario", label: "📆 Calendário" },
-            { id: "practiceHub", label: "🎮 Practice Hub" },
+            { id: "practiceHub", label: "🎮 Practice Hub", grupo: "Pedagógico" },
             { id: "materiais", label: "📁 Materiais" },
             { id: "certificados", label: "🎓 Certificados" },
             { id: "flashcards", label: "🃏 Flashcards" },
             { id: "diagnostico", label: "🔍 Diagnóstico" },
-            { id: "backup", label: "💾 Backup" },
+            { id: "backup", label: "💾 Backup", grupo: "Administração" },
             { id: "proposta", label: "📄 Proposta" },
           ].map((tab) => (
-            <button key={tab.id}
-              onClick={() => { if (tab.id === "materiais") setNivelSelecionado(null); setAbaAdmin(tab.id); }}
+            <React.Fragment key={tab.id}>
+            {tab.grupo && <span className="hub-nav-group">{tab.grupo}</span>}
+            <button aria-current={abaAdmin===tab.id?"page":undefined}
+              onClick={() => { if (tab.id === "materiais") setNivelSelecionado(null); setAbaAdmin(tab.id); setMenuAberto(false); }}
               style={{ position: "relative", padding: "8px 14px", borderRadius: "8px", border: "none", cursor: "pointer", fontWeight: 600, fontSize: "12px",
                 background: abaAdmin === tab.id ? (tab.id === "diagnostico" ? palette.lavender : palette.purple) : "transparent",
                 color: abaAdmin === tab.id ? (tab.id === "diagnostico" ? palette.purple : "#FFF") : palette.purple + "CC",
@@ -2481,6 +2721,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
                 <span style={{ position: "absolute", top: "2px", right: "2px", width: "8px", height: "8px", borderRadius: "50%", background: "#E24B4A" }} />
               )}
             </button>
+            </React.Fragment>
           ))}
         </div>
 
@@ -2673,15 +2914,15 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
         )}
 
         {abaAdmin === "certificados" && (
-          <CertificadoAdmin students={students} />
+          <CertificadoAdmin students={todosAlunos} />
         )}
 
         {abaAdmin === "flashcards" && (
-          <FlashcardAdminPanel students={students} />
+          <FlashcardAdminPanel students={todosAlunos} />
         )}
 
         {abaAdmin === "diagnostico" && (
-          <DiagnosticoAdmin students={students} />
+          <DiagnosticoAdmin students={todosAlunos} />
         )}
 
         {abaAdmin === "backup" && (
@@ -2760,14 +3001,16 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
         )}
 
         {abaAdmin === "proposta" && (
-          <GeradorProposta students={students} />
+          <GeradorProposta students={todosAlunos} />
         )}
 
         {abaAdmin === "calendario" && <CalendarioGeralTML onChange={carregarDiasSemAula} />}
 
-        {abaAdmin === "alunos" && (
+        {erroCargaAlunos && <p role="alert" style={{background:"#fff",padding:16,color:"#A52222"}}>{erroCargaAlunos}</p>}
+        {abaAdmin === "alunos" && <DiretorioHub students={todosAlunos} buscar={buscaTurma} abrir={onSelectStudent} atualizar={carregarAlunos} />}
+        {(abaAdmin === "alunos" || abaAdmin === "visao") && (
         <React.Fragment>
-
+        {abaAdmin === "visao" && <section className="hub-directory"><h2>Visão geral</h2><p>{students.length} alunos ativos · {aulasHoje.length} aulas hoje · {reposicoesPendentesLista.length} reposições pendentes</p><button onClick={()=>setAbaAdmin("aulasHoje")}>Aulas de hoje</button> <button onClick={()=>setAbaAdmin("alunos")}>Alunos e turmas</button></section>}
         {/* ── MINHA CHAVE PIX ── */}
         <div style={{ background: "#FFF", borderRadius: "12px", border: `1.5px solid ${pixSalvo ? "#EEE8FC" : palette.orange}`, padding: "12px 16px", marginBottom: "16px", fontFamily: "'Poppins', sans-serif", boxShadow: "0 1px 4px rgba(29,16,80,0.04)" }}>
           <div onClick={() => setPixAberto(!pixAberto)} style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }}>
@@ -2831,77 +3074,6 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
             </div>
           </div>
         )}
-
-        {/* ── PORTAIS DOS ALUNOS — cards ── */}
-        {(() => {
-          const normalizar = (t) => (t||"").toString().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-          const termo = normalizar(buscaTurma.trim());
-          const turmasMap = new Map();
-          const semTurma = [];
-          students.forEach((s) => {
-            if (!s.turma_id) { semTurma.push(s); return; }
-            if (!turmasMap.has(s.turma_id)) turmasMap.set(s.turma_id, []);
-            turmasMap.get(s.turma_id).push(s);
-          });
-          const entradas = [
-            ...Array.from(turmasMap.values()).map((alunos) => {
-              const ord = [...alunos].sort((a,b) => a.nome.localeCompare(b.nome));
-              const primeiroNome = (n) => n.split(" ")[0];
-              const label = ord.length === 1 ? ord[0].nome : ord.map((a) => primeiroNome(a.nome)).join(" + ");
-              const rep = ord[0];
-              const nivel = rep.turmas ? rep.turmas.nivel || rep.nivel : rep.nivel;
-              // Último acesso via turmas
-              return { rep, label, alunos: ord, nivel };
-            }),
-            ...semTurma.map((s) => ({ rep: s, label: s.nome, alunos: [s], nivel: s.nivel })),
-          ].sort((a,b) => a.label.localeCompare(b.label));
-          const filtradas = termo ? entradas.filter((e) => normalizar(e.label).includes(termo) || e.alunos.some(a => normalizar(a.nome).includes(termo))) : entradas;
-          const corNivel = corPorNivel || {};
-          return (
-            <div>
-              {filtradas.length === 0 && (
-                <p style={{ fontSize: "13px", color: palette.purple+"99", padding: "20px 0", textAlign: "center" }}>Nenhum aluno encontrado.</p>
-              )}
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "24px" }}>
-                {filtradas.map((e) => {
-                  const nv = e.nivel || "Beginner";
-                  const cor = corNivel[nv] || { bg: "#F5F3FF", text: palette.purple, border: palette.lavender+"44" };
-                  const alertas = alertasPorTurma[e.rep.turma_id] || [];
-                  const temCobranca = alertas.includes("cobranca");
-                  const temReposicao = alertas.includes("reposicao");
-                  const turma = e.rep.turmas;
-                  const unidade = turma && turma.unidade_atual ? turma.unidade_atual : null;
-                  const diasH = turma && turma.dias_horarios ? (Array.isArray(turma.dias_horarios) ? turma.dias_horarios : JSON.parse(turma.dias_horarios||"[]")) : [];
-                  const horarioLabel = diasH.length > 0 ? diasH.map(dh => `${dh.dia} ${dh.horario}`).join(", ") : null;
-                  return (
-                    <button key={e.rep.id} onClick={() => onSelectStudent(e.rep)}
-                      style={{ background: "#FFF", borderRadius: "12px", padding: "10px 14px", border: `1.5px solid ${(temCobranca||temReposicao) ? "#E24B4A" : "#EEE8FC"}`, cursor: "pointer", textAlign: "left", fontFamily: "'Poppins', sans-serif", transition: "all 0.15s", boxShadow: "0 1px 4px rgba(29,16,80,0.04)", display: "flex", alignItems: "center", gap: "12px", width: "100%" }}>
-                      {/* Avatar */}
-                      <div style={{ width: "34px", height: "34px", borderRadius: "50%", background: cor.bg, border: `2px solid ${cor.border}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                        <span style={{ fontSize: "13px", fontWeight: 700, color: cor.text }}>
-                          {e.alunos.length === 1 ? (e.alunos[0].nome||"?")[0].toUpperCase() : "👥"}
-                        </span>
-                      </div>
-                      {/* Nome + info */}
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <p style={{ margin: 0, fontSize: "13px", fontWeight: 700, color: palette.purple, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.label}</p>
-                        <p style={{ margin: "1px 0 0", fontSize: "11px", color: palette.purple+"77", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {[unidade, horarioLabel].filter(Boolean).join(" · ")}
-                        </p>
-                      </div>
-                      {/* Nível badge */}
-                      <span style={{ fontSize: "10px", fontWeight: 700, background: cor.bg, color: cor.text, borderRadius: "20px", padding: "2px 8px", border: `1px solid ${cor.border}`, flexShrink: 0, whiteSpace: "nowrap" }}>{nv}</span>
-                      {/* Alertas */}
-                      {temCobranca && <span style={{ fontSize: "11px", flexShrink: 0 }}>💳</span>}
-                      {temReposicao && <span style={{ fontSize: "11px", flexShrink: 0 }}>🔄</span>}
-                      {alertas.includes("confirmar") && <span title="Pagamento a confirmar" style={{ fontSize: "11px", flexShrink: 0 }}>🧾</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })()}
 
         {/* Aniversariantes */}
         {aniversariantes.filter((a) => !a.isHoje && a.diasAte !== 1).length > 0 && (
@@ -8628,10 +8800,13 @@ function App() {
         return;
       }
       const { data: studentData } = await supabase.from("students").select("*").eq("id", user.id).single();
+      if (studentData?.enrollment_status === "arquivado") { await supabase.auth.signOut(); setVerificandoSessao(false); return; }
       if (studentData) {
         setAlunoSelecionado(studentData);
         setPapel("aluno");
       } else {
+        const {data:admin} = await supabase.from("admins").select("id").eq("id",user.id).maybeSingle();
+        if(!admin){await supabase.auth.signOut();setVerificandoSessao(false);return;}
         setPapel("admin");
       }
       setLogado(true);
@@ -8673,14 +8848,15 @@ function App() {
               await supabase.auth.signOut();
               return;
             }
+            if(data.enrollment_status==="arquivado"){alert("Seu portal está arquivado. Fale com a Teacher Mari para retomar.");await supabase.auth.signOut();return;}
             setAlunoSelecionado(data);
           } else {
             // Tentando entrar como admin: verifica se esse usuário É admin
             // Regra: admin é qualquer conta que NÃO está cadastrada como aluno em `students`
             setCarregandoLogin(true);
-            const { data: alunoExistente } = await supabase.from("students").select("id").eq("id", user.id).single();
+            const { data: adminExistente } = await supabase.from("admins").select("id").eq("id", user.id).maybeSingle();
             setCarregandoLogin(false);
-            if (alunoExistente) {
+            if (!adminExistente) {
               // É aluno tentando entrar como professora — bloqueia
               alert("Este acesso é só pra Teacher Mari. Alunos devem entrar pela opção \"Aluno\" no login.");
               await supabase.auth.signOut();
@@ -8699,6 +8875,7 @@ function App() {
   }
 
   return (
+    <React.Fragment>{papel==="aluno" && alunoSelecionado?.enrollment_status==="inativo" && <div style={{background:"#FAEAD3",padding:16,color:"#1D1050",textAlign:"center"}}><b>Que tal retomar seus estudos? 💜</b> Seu Student Hub continua disponível para revisar o que aprendeu. Fale com a Teacher Mari quando estiver pronto!</div>}
     <StudentDashboard
       onLogout={sair}
       role={papel}
@@ -8715,6 +8892,7 @@ function App() {
         };
       })}
     />
+    </React.Fragment>
   );
 }
 
@@ -8729,3 +8907,4 @@ ReactDOM.createRoot(document.getElementById("root")).render(<App />);
 </script>
 </body>
 </html>
+
