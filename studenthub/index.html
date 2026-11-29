@@ -1280,10 +1280,23 @@ function CalendarioGeralTML({onChange}) {
   const cats=Object.fromEntries(Object.entries({nacional:"Feriado nacional",facultativo:"Ponto facultativo",local:"Feriado local",recesso:"Recesso TML",pessoal:"Bloqueio pessoal"}).map(([key,label])=>[key,[label,"#FBE5E6","#81343B"]]));
   const names=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
   const iso=(y,m,d)=>y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0"),br=k=>k.split("-").reverse().join("/");
-  const load=async()=>{await prepararAnoTML(ano);const {data,error}=await supabase.from("calendario_tml_admin").select("*").gte("data",ano+"-01-01").lte("data",ano+"-12-31").order("data");if(error)throw error;return Object.fromEntries((data||[]).map(r=>[r.data,r]))};
+  const load=async()=>{await prepararAnoTML(ano);const {data,error}=await supabase.from("calendario_tml_admin").select("*").gte("data",ano+"-01-01").lte("data",ano+"-12-31").eq("oculto",false).order("data");if(error)throw error;return Object.fromEntries((data||[]).map(r=>[r.data,r]))};
   useEffect(()=>{let ativo=true;setBusy(true);setErro("");load().then(r=>{if(ativo){setReg(r);setBusy(false);if(onChange)onChange()}}).catch(e=>{if(ativo){setErro("Não foi possível carregar o calendário: "+e.message);setBusy(false)}});return()=>{ativo=false}},[ano,tick]);
-  const feriadosDoAno=React.useMemo(()=>new Map((ano>=2027?feriadosTML(ano):[]).map(r=>[r.data,r])),[ano]);
-  const abrir=(k)=>{let r=reg[k]||feriadosDoAno.get(k);setAviso(null);setForm({inicio:k,fim:k,categoria:r?.categoria||"recesso",motivo:r?.motivo||"",bloqueado:r?r.bloqueado:true})};
+  const abrir=(k)=>{let r=reg[k];setAviso(null);setForm({inicio:k,fim:k,categoria:r?.categoria||"recesso",motivo:r?.motivo||"",bloqueado:r?r.bloqueado:true})};
+  async function limpar() {
+    const {inicio,fim}=form;
+    if (!inicio || !fim || inicio>fim || ![inicio,fim].every(d=>d.startsWith(ano+"-"))) {
+      setErro("Confira o início e o término do intervalo."); return;
+    }
+    const periodo=inicio===fim?br(inicio):br(inicio)+" a "+br(fim);
+    if (!window.confirm("Limpar as marcações de "+periodo+"?")) return;
+    setBusy(true); setErro("");
+    try {
+      const {error}=await supabase.rpc("limpar_calendario_tml",{p_inicio:inicio,p_fim:fim});
+      if(error) throw error;
+      setForm(null); setAviso(null); setTick(t=>t+1);
+    } catch(e) {setErro(e.message)} finally {setBusy(false)}
+  }
   const salvar=async(confirmado=false)=>{if(!form||!form.inicio||!form.fim||form.fim<form.inicio||form.inicio.slice(0,4)!==String(ano)||form.fim.slice(0,4)!==String(ano)){setErro("Escolha um intervalo válido dentro do ano selecionado.");return}setBusy(true);setErro("");try{
     if(form.bloqueado&&!confirmado){const {count,error}=await supabase.from("lessons").select("id",{count:"exact",head:true}).gte("data",form.inicio).lte("data",form.fim).neq("status","cancelada");if(error)throw error;setAviso(count||0);return}
     const {error}=await supabase.rpc("salvar_calendario_tml",{p_inicio:form.inicio,p_fim:form.fim,p_categoria:form.categoria,p_motivo:form.motivo||cats[form.categoria][0],p_bloqueado:form.bloqueado,p_somente_novos:false});if(error)throw error;
@@ -1323,7 +1336,7 @@ function CalendarioGeralTML({onChange}) {
     const last = new Date(ano,month+1,0).getDate();
     for (let day=1;day<=last;day++) {
       const key=iso(ano,month,day);
-      const entry=reg[key] || feriadosDoAno.get(key);
+      const entry=reg[key];
       const name=entry && (entry.motivo || cats[entry.categoria][0]);
       const description=entry ? br(key)+" • "+name+" • "+(entry.bloqueado?"Sem aula":"Aula permitida") : br(key);
       cells.push(el("button",{
@@ -1354,7 +1367,7 @@ function CalendarioGeralTML({onChange}) {
     !busy&&modo==="mensal"&&div("",div("bar",el("select",{value:mes,onChange:e=>setMes(+e.target.value)},...names.map((n,i)=>el("option",{key:i,value:i},n)))),el("div",{style:{maxWidth:520}},renderMonth(mes))),
     !busy&&modo==="lista"&&div("month",...lista,!lista.length&&el("p",null,"Nenhuma data cadastrada.")),
     el("p",{className:"notice"},"Bloqueios valem para novas propostas e planejamentos. Aulas já registradas e mensalidades não são alteradas automaticamente."),
-    form&&div("overlay",div("popup",el("h3",null,"Editar data ou período"),el("label",null,"Início"),el("input",{type:"date",value:form.inicio,onChange:e=>{setForm(f=>({...f,inicio:e.target.value,fim:f.fim===f.inicio||f.fim<e.target.value?e.target.value:f.fim}));setAviso(null)}}),el("label",null,"Término"),el("input",{type:"date",value:form.fim,onChange:e=>update("fim",e.target.value)}),el("label",null,"Categoria"),el("select",{value:form.categoria,onChange:e=>update("categoria",e.target.value)},...Object.entries(cats).map(([k,v])=>el("option",{key:k,value:k},v[0]))),el("label",null,"Motivo (somente professora)"),el("input",{value:form.motivo,onChange:e=>update("motivo",e.target.value),placeholder:"Opcional"}),el("label",null,el("input",{type:"checkbox",checked:form.bloqueado,onChange:e=>update("bloqueado",e.target.checked)})," Bloquear aulas neste período"),aviso!==null&&el("p",{className:"notice"},aviso+" aulas já registradas nesse intervalo. Elas serão mantidas; revise também os horários recorrentes. Confirme para bloquear novas aulas."),erro&&el("p",{className:"error"},erro),div("bar",btn("Cancelar",()=>{setForm(null);setAviso(null)}),btn(aviso!==null?"Confirmar bloqueio":"Salvar",()=>salvar(aviso!==null),"primary",busy))))); 
+    form&&div("overlay",div("popup",el("h3",null,"Editar data ou período"),el("label",null,"Início"),el("input",{type:"date",value:form.inicio,onChange:e=>{setForm(f=>({...f,inicio:e.target.value,fim:f.fim===f.inicio||f.fim<e.target.value?e.target.value:f.fim}));setAviso(null)}}),el("label",null,"Término"),el("input",{type:"date",value:form.fim,onChange:e=>update("fim",e.target.value)}),el("label",null,"Categoria"),el("select",{value:form.categoria,onChange:e=>update("categoria",e.target.value)},...Object.entries(cats).map(([k,v])=>el("option",{key:k,value:k},v[0]))),el("label",null,"Motivo (somente professora)"),el("input",{value:form.motivo,onChange:e=>update("motivo",e.target.value),placeholder:"Opcional"}),el("label",null,el("input",{type:"checkbox",checked:form.bloqueado,onChange:e=>update("bloqueado",e.target.checked)})," Bloquear aulas neste período"),aviso!==null&&el("p",{className:"notice"},aviso+" aulas já registradas nesse intervalo. Elas serão mantidas; revise também os horários recorrentes. Confirme para bloquear novas aulas."),erro&&el("p",{className:"error"},erro),div("bar",btn("Cancelar",()=>{setForm(null);setAviso(null)}),Object.keys(reg).some(d=>d>=form.inicio&&d<=form.fim)&&btn("Limpar marcação",limpar,"",busy),btn(aviso!==null?"Confirmar bloqueio":"Salvar",()=>salvar(aviso!==null),"primary",busy))))); 
 }
 
 function GeradorProposta({ students }) {
