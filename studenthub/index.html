@@ -1384,7 +1384,7 @@ function GeradorProposta({ students }) {
   const dt=s=>new Date(s+"T12:00:00"), iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
   const br=s=>s?s.split("-").reverse().join("/"):"—", money=v=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
   const fimPara=(s,n)=>{if(!s)return "";let d=dt(s);return iso(new Date(d.getFullYear(),d.getMonth()+n,0,12))};
-  const fimAnual=inicio?fimPara(inicio,12):"", limite=inicio&&fim?(fim>fimAnual?fim:fimAnual):"";
+  const fimMaximo=inicio?fimPara(inicio,13):"", fimAnual=inicio?fimPara(inicio,12):"", limite=inicio&&fim?(fim>fimAnual?fim:fimAnual):"";
   useEffect(()=>{
     if(!inicio||!limite||Number(inicio.slice(0,4))<1900||Number(limite.slice(0,4))>2200||Number(limite.slice(0,4))-Number(inicio.slice(0,4))>1){setFerEstado("idle");return}
     let ativo=true;setFerEstado("loading");
@@ -1394,23 +1394,23 @@ function GeradorProposta({ students }) {
     }).catch(()=>{if(ativo)setFerEstado("error")});
     return()=>{ativo=false};
   },[inicio,limite]);
-  const mesesEntre=(a,b)=>{if(!a||!b||a>b)return [];let s=dt(a),e=dt(b),m=new Date(s.getFullYear(),s.getMonth(),1,12),list=[];while(m<=e&&list.length<12){list.push(new Date(m));m.setMonth(m.getMonth()+1)}return list};
+  const mesesEntre=(a,b)=>{if(!a||!b||a>b)return [];let s=dt(a),e=dt(b),m=new Date(s.getFullYear(),s.getMonth(),1,12),list=[];while(m<=e&&list.length<13){list.push(new Date(m));m.setMonth(m.getMonth()+1)}return list};
   const base=k=>dias.includes(dt(k).getDay())&&!feriados.has(k);
   const ativa=k=>Object.prototype.hasOwnProperty.call(ajustes,k)?ajustes[k]:base(k);
-  const calcular=(end,n)=>{let datas=[];if(inicio&&end&&inicio<=end&&end<=fimAnual){for(let d=dt(inicio);d<=dt(end);d.setDate(d.getDate()+1)){let k=iso(d);if(ativa(k))datas.push(k)}}
+  const calcular=(end,n)=>{let datas=[];if(inicio&&end&&inicio<=end&&end<=fimMaximo){for(let d=dt(inicio);d<=dt(end);d.setDate(d.getDate()+1)){let k=iso(d);if(ativa(k))datas.push(k)}}
     let rateC=Math.round(Math.max(0,Number(valor)||0)*100),totalC=modo==="mensal"?rateC*n:rateC*datas.length;
     let mensalC=Math.round(totalC/n);if(n>1&&mensalC*(n-1)>totalC)mensalC=Math.floor(totalC/n);let ultimaC=totalC-mensalC*(n-1);
     return {datas,n,total:totalC/100,mensal:mensalC/100,ultima:ultimaC/100,porAula:datas.length?totalC/100/datas.length:0};
   };
   const meses=mesesEntre(inicio,fim), n=meses.length||periodo, resumo=calcular(fim,n);
-  const valido=Boolean(inicio&&fim&&fim>=inicio&&fim<=fimAnual&&meses.length);
+  const valido=Boolean(inicio&&fim&&fim>=inicio&&fim<=fimMaximo&&meses.length);
   const pronto=valido&&ferEstado==="ready";
   const parcelas=meses.map((m,i)=>({data:iso(new Date(m.getFullYear(),m.getMonth(),Math.min(Number(venc)||7,new Date(m.getFullYear(),m.getMonth()+1,0).getDate()),12)),valor:i===n-1?resumo.ultima:resumo.mensal}));
   const trocarPeriodo=p=>{setPeriodo(p);setFim(fimPara(inicio,p));setAjustes({})};
   const trocarInicio=s=>{setInicio(s);setFim(fimPara(s,periodo));setAjustes({})};
-  const validar=()=>{let msg=!nome.trim()?"Informe o nome do aluno.":!valido?"Informe um período válido de até 12 meses.":ferEstado!=="ready"?"Aguarde a confirmação dos feriados cadastrados.":!dias.length?"Selecione os dias da semana.":!resumo.datas.length?"Inclua pelo menos uma aula.":!(Number(valor)>0)?"Informe um valor positivo.":!(Number(venc)>=1&&Number(venc)<=28)?"Informe um vencimento entre 1 e 28.":"";
+  const validar=()=>{let msg=!nome.trim()?"Informe o nome do aluno.":!valido?"Informe um período válido de até 13 meses.":ferEstado!=="ready"?"Aguarde a confirmação dos feriados cadastrados.":!dias.length?"Selecione os dias da semana.":!resumo.datas.length?"Inclua pelo menos uma aula.":!(Number(valor)>0)?"Informe um valor positivo.":!(Number(venc)>=1&&Number(venc)<=28)?"Informe um vencimento entre 1 e 28.":"";
     setErro(msg);return !msg};
-  const salvar=()=>{if(!validar())return;let r={id:Date.now(),nome,modalidade,periodo,inicio,fim,dias,venc,modo,valor,ajustes,mensal:resumo.mensal};let list=[r,...rascunhos];setRascunhos(list);try{sessionStorage.setItem("tml-propostas-rascunhos",JSON.stringify(list))}catch{}setDialog("historico")};
+  const salvar=()=>{if(!validar())return;let r={id:Date.now(),nome,modalidade,periodo:n,inicio,fim,dias,venc,modo,valor,ajustes,mensal:resumo.mensal};let list=[r,...rascunhos];setRascunhos(list);try{sessionStorage.setItem("tml-propostas-rascunhos",JSON.stringify(list))}catch{}setDialog("historico")};
   const abrirRascunho=r=>{setNome(r.nome);setManual(true);setModalidade(r.modalidade);setPeriodo(r.periodo);setInicio(r.inicio);setFim(r.fim);setDias(r.dias);setVenc(r.venc);setModo(r.modo);setValor(r.valor);setAjustes(r.ajustes);setDialog("")};
   const gerarPDF=()=>{
     if(!validar())return;setGerando(true);
@@ -1441,7 +1441,7 @@ function GeradorProposta({ students }) {
       txt("O investimento é distribuído ao longo do plano, mantendo uma mensalidade fixa, independentemente da quantidade de aulas programadas em cada mês.",mg,174,9,muted,"normal",{maxWidth:iw});
       txt("Calendário de pagamentos",mg,191,15,purple,"bold");
       rect(mg,196,iw,8,green,2);txt("Mensalidade",mg+4,202,9,white,"bold");txt("Vencimento",mg+65,202,9,white,"bold");txt("Valor",W-mg-4,202,9,white,"bold",{align:"right"});
-      const rowH=n>6?6.1:10.4;
+      const rowH=n===13?5.7:n>6?6.1:10.4;
       parcelas.forEach((r,i)=>{let y=204+i*rowH;if(i%2===0)rect(mg,y,iw,rowH,pale);txt((i+1)+"ª mensalidade",mg+4,y+rowH*.72,n>6?8:9);txt(br(r.data),mg+65,y+rowH*.72,n>6?8:9);txt(money(r.valor),W-mg-4,y+rowH*.72,n>6?8:9,purple,"bold",{align:"right"})});
       let ativos=new Set(resumo.datas);
       for(let offset=0;offset<meses.length;offset+=6){
@@ -1480,10 +1480,10 @@ function GeradorProposta({ students }) {
     card("1. Dados do aluno e do plano",div("gp-fields",
       field("Nome do aluno",div("",el("select",{value:manual?"__manual__":nome,onChange:e=>{setManual(e.target.value==="__manual__");setNome(e.target.value==="__manual__"?"":e.target.value)}},el("option",{value:""},"Selecionar aluno"),...Array.from(new Set((students||[]).map(s=>s.nome).filter(Boolean))).sort().map(s=>el("option",{key:s,value:s},s)),el("option",{value:"__manual__"},"Digitar manualmente")),manual&&input("text",nome,setNome,{placeholder:"Nome do aluno",style:{marginTop:6}}))),
       field("Modalidade",el("select",{value:modalidade,onChange:e=>setModalidade(e.target.value)},...["Individual","Dupla","Grupo"].map(s=>el("option",{key:s},s)))),
-      field("Período do plano",div("gp-seg",...([6,12].map(p=>btn(p+" meses",()=>trocarPeriodo(p),periodo===p?"gp-active":""))))),
+      field("Período do plano",div("gp-seg",...([6,12,13].map(p=>btn(p+" meses",()=>trocarPeriodo(p),(inicio&&fim?n:periodo)===p?"gp-active":""))))),
       field("Frequência semanal",el("p",{style:{background:F,padding:9,borderRadius:8}},dias.length+" aulas por semana")),
       field("Data de início",input("date",inicio,trocarInicio)),
-      field("Data de término",input("date",fim,s=>{setFim(s);setAjustes({})},{min:inicio,max:fimAnual}))),
+      field("Data de término",input("date",fim,s=>{setFim(s);const duracao=mesesEntre(inicio,s).length;if(duracao)setPeriodo(duracao)},{min:inicio,max:fimMaximo}))),
       el("label",{style:{marginTop:12}},"Dias da semana"),div("gp-seg",...diasNomes.map((s,i)=>btn(s.slice(0,3),()=>{let novo=dias.includes(i)?dias.filter(d=>d!==i):[...dias,i];setDias(novo);if(modo==="aula"&&modalidade==="Individual"&&(Number(valor)===90||Number(valor)===85))setValor(novo.length===1?90:85);setAjustes({})},dias.includes(i)?"gp-active":"")))),
     card("2. Investimento e pagamento",el("label",null,"Forma de cálculo"),div("gp-seg",btn("Valor por aula",()=>{if(modo==="aula")return;setModo("aula");setValor(Math.round(resumo.porAula*100)/100||85)},modo==="aula"?"gp-active":""),btn("Mensalidade desejada",()=>{if(modo==="mensal")return;setModo("mensal");setValor(resumo.mensal)},modo==="mensal"?"gp-active":"")),div("gp-fields",field(modo==="aula"?"Valor por aula (R$)":"Mensalidade (R$)",input("number",valor,setValor,{min:0,step:.01})),field("Dia de vencimento",input("number",venc,setVenc,{min:1,max:28})))),
     card("3. Calendário de aulas",el("small",null,ferEstado==="loading"?"Carregando feriados e recessos…":ferEstado==="error"?"Não foi possível consultar os feriados. Altere a data para tentar novamente.":!valido?"Informe as datas de início e término.":"Clique nas datas para incluir ou excluir aulas."),valido&&div("gp-calendar",...calendar),el("p",{style:{fontSize:11,color:M}},"● Verde: aulas programadas  •  Rosa: feriados/recessos  •  Laranja: aulas extras"),btn("Restaurar calendário padrão",()=>setAjustes({}),"gp-full"))
