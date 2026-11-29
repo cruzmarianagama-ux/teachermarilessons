@@ -1277,7 +1277,7 @@ async function prepararAnoTML(ano) {
 function CalendarioGeralTML({onChange}) {
   const {useState,useEffect}=React,h=React.createElement;
   const [ano,setAno]=useState(new Date().getFullYear()),[mes,setMes]=useState(new Date().getMonth()),[modo,setModo]=useState("anual"),[reg,setReg]=useState({}),[busy,setBusy]=useState(true),[erro,setErro]=useState(""),[form,setForm]=useState(null),[aviso,setAviso]=useState(null),[tick,setTick]=useState(0);
-  const cats={nacional:["Feriado nacional","#FADDDD","#A13239"],facultativo:["Ponto facultativo","#FFE5C5","#9A4D13"],local:["Feriado local","#E8DFFF","#5D3897"],recesso:["Recesso TML","#D9F0E6","#04392F"],pessoal:["Bloqueio pessoal","#DDEBFC","#23518A"]};
+  const cats=Object.fromEntries(Object.entries({nacional:"Feriado nacional",facultativo:"Ponto facultativo",local:"Feriado local",recesso:"Recesso TML",pessoal:"Bloqueio pessoal"}).map(([key,label])=>[key,[label,"#FBE5E6","#81343B"]]));
   const names=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
   const iso=(y,m,d)=>y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0"),br=k=>k.split("-").reverse().join("/");
   const load=async()=>{await prepararAnoTML(ano);const {data,error}=await supabase.from("calendario_tml_admin").select("*").gte("data",ano+"-01-01").lte("data",ano+"-12-31").order("data");if(error)throw error;return Object.fromEntries((data||[]).map(r=>[r.data,r]))};
@@ -1291,7 +1291,32 @@ function CalendarioGeralTML({onChange}) {
   }catch(e){setErro(e.message)}finally{setBusy(false)}};
   const el=(t,p,...c)=>h(t,p,...c),div=(cl,...c)=>el("div",{className:cl},...c),btn=(s,fn,cls="",disabled=false)=>el("button",{type:"button",onClick:fn,className:cls,disabled},s);
   const css=".tmlcal{color:#1D1050;font-size:14px;container-type:inline-size}.tmlcal h2{font-size:22px}.tmlcal h3{font-size:15px}.tmlcal p{margin:6px 0}.tmlcal button,.tmlcal select,.tmlcal input{font:inherit;color:#1D1050;border:1px solid #e1ddea;background:white;border-radius:8px;padding:8px}.tmlcal button{cursor:pointer;font-size:12px;font-weight:600}.tmlcal button:disabled{opacity:.5}.tmlcal .active,.tmlcal .primary{background:#04392F;color:white;border-color:#04392F}.tmlcal .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.tmlcal .year{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.tmlcal .month{background:white;border:1px solid #e8e6ef;border-radius:12px;padding:12px}.tmlcal .monthhead{display:flex;justify-content:space-between;align-items:center;background:#FAEAD3;border-radius:7px;padding:7px 9px;margin-bottom:8px}.tmlcal .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}.tmlcal .days button{aspect-ratio:1;padding:0;min-width:0;border:0;font-size:12px}.tmlcal .days b{font-size:10px;color:#686775}.tmlcal .row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #e8e6ef}.tmlcal .overlay{position:fixed;inset:0;background:#1d105077;display:flex;align-items:center;justify-content:center;z-index:9999;padding:12px}.tmlcal .popup{background:white;border-radius:14px;max-width:500px;width:100%;max-height:90vh;overflow:auto;padding:20px}.tmlcal label{font-size:12px;font-weight:600;display:block;margin-top:10px}.tmlcal input,.tmlcal select{max-width:100%}.tmlcal .popup input:not([type=checkbox]),.tmlcal .popup select{width:100%}.tmlcal .legend{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;margin:10px 0}.tmlcal .legend span{padding:4px 7px;border-radius:6px}.tmlcal .error{color:#A13239}.tmlcal .notice{background:#FAEAD3;padding:10px;border-radius:8px;font-size:12px}@container(max-width:730px){.tmlcal .year{grid-template-columns:repeat(2,minmax(0,1fr))}}@container(max-width:450px){.tmlcal .year{grid-template-columns:1fr}}";
-  const renderMonth=m=>{let cells=["D","S","T","Q","Q","S","S"].map((s,i)=>el("b",{key:"h"+i},s));for(let j=0;j<new Date(ano,m,1).getDay();j++)cells.push(el("span",{key:"e"+j}));for(let d=1;d<=new Date(ano,m+1,0).getDate();d++){let k=iso(ano,m,d),r=reg[k]||feriadosDoAno.get(k),cat=r&&cats[r.categoria],blocked=r&&r.bloqueado;cells.push(el("button",{key:k,type:"button",onClick:()=>abrir(k),disabled:busy,title:br(k)+(r?" • "+r.motivo+(blocked?" • sem aula":" • aula permitida"):""),style:{background:cat?blocked?cat[1]:"#fff":"#F7F7FB",color:cat?cat[2]:"#1D1050",border:cat&&!blocked?"1px dashed "+cat[2]:"none",fontWeight:cat?700:400}},d))}return el("section",{className:"month",key:m},div("monthhead",el("h3",null,names[m]),modo==="anual"&&btn("Abrir",()=>{setMes(m);setModo("mensal")})),div("days",...cells))};
+  function renderMonth(month) {
+    const cells = ["D","S","T","Q","Q","S","S"].map((label,index) => el("b",{key:"weekday-"+index},label));
+    const dates = [];
+    const first = new Date(ano,month,1).getDay();
+    for (let i=0;i<first;i++) cells.push(el("span",{key:"space-"+i}));
+    const last = new Date(ano,month+1,0).getDate();
+    for (let day=1;day<=last;day++) {
+      const key=iso(ano,month,day);
+      const entry=reg[key] || feriadosDoAno.get(key);
+      const name=entry && (entry.motivo || cats[entry.categoria][0]);
+      const description=entry ? br(key)+" • "+name+" • "+(entry.bloqueado?"Sem aula":"Aula permitida") : br(key);
+      cells.push(el("button",{
+        key,type:"button",onClick:()=>abrir(key),disabled:busy,title:description,"aria-label":description,
+        style:{background:entry?"#FBE5E6":"#F7F7FB",color:entry?"#81343B":"#1D1050",
+          border:entry&&!entry.bloqueado?"1px dashed #A5656B":"none",fontWeight:entry?700:400}
+      },day));
+      if(entry) dates.push(el("li",{key,style:{marginTop:4}},
+        el("button",{type:"button",disabled:busy,onClick:()=>abrir(key),title:description,
+          style:{width:"100%",textAlign:"left",background:"#FBE5E6",color:"#81343B",border:entry.bloqueado?"1px solid transparent":"1px dashed #A5656B",overflowWrap:"anywhere"}},
+          el("strong",null,br(key).slice(0,5)+" · "),name)));
+    }
+    return el("section",{className:"month",key:month},
+      div("monthhead",el("h3",null,names[month]),modo==="anual"&&btn("Abrir",()=>{setMes(month);setModo("mensal")})),
+      div("days",...cells),
+      dates.length>0&&el("ul",{style:{listStyle:"none",margin:"8px 0 0",padding:0}},...dates));
+  }
   const registros=Object.values(reg).sort((a,b)=>a.data.localeCompare(b.data));
   const lista=registros.map(r=>el("div",{className:"row",key:r.data},div("",el("strong",null,br(r.data)+" • "+(r.motivo||cats[r.categoria][0])),el("p",{style:{fontSize:11,color:cats[r.categoria][2]}},cats[r.categoria][0]+" • "+(r.bloqueado?"Sem aula":"Aula permitida"))),btn("Editar",()=>abrir(r.data))));
   const update=(k,v)=>{setForm(f=>({...f,[k]:v}));setAviso(null)};
