@@ -1257,707 +1257,124 @@ function DiagnosticoAdmin({ students }) {
 // GERADOR DE PROPOSTA — componente completo
 // ─────────────────────────────────────────────
 function GeradorProposta({ students }) {
-  const { useState, useEffect, useCallback } = React;
-
-  // ── utilitários de data ──
-  const isoParaDate = (s) => { const [y,m,d] = s.split("-"); return new Date(+y,+m-1,+d); };
-  const dateParaIso = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-  const somarMeses = (d, n) => { return new Date(d.getFullYear(), d.getMonth()+n, 0); }; // último dia do mês (mesInicio+n-1): ex set+6→último dia fev
-  const formatarBR = (iso) => { if(!iso) return ""; const [y,m,d]=iso.split("-"); return `${d}/${m}/${y}`; };
-  const MESES_NOMES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-  const DIAS_NOMES = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
-  const DIAS_LABELS = ["D","S","T","Q","Q","S","S"];
-
-  // ── estados ──
-  const [step, setStep] = useState(0); // 0=config 1=calendário 2=resultado
-  const [nomeAluno, setNomeAluno] = useState("");
-  const [freq, setFreq] = useState(1);
-  const [diasSel, setDiasSel] = useState([]);
-  const [dataInicio, setDataInicio] = useState("");
-  const [vencimento, setVencimento] = useState(7);
-  const [feriados, setFeriados] = useState(new Set());
-  const [aulasToggle, setAulasToggle] = useState({}); // iso -> bool
-  const [carregando, setCarregando] = useState(false);
-  const [erros, setErros] = useState({});
-  const [toastMsg, setToastMsg] = useState(null);
-  const [gerando, setGerando] = useState(false);
-  const [valor1x, setValor1x] = useState(90);
-  const [valor2x, setValor2x] = useState(85);
-
-  // ── carregar feriados do Supabase uma vez ──
-  useEffect(() => {
-    supabase.from("dias_sem_aula").select("data").then(({ data }) => {
-      if (data) setFeriados(new Set(data.map(r => r.data)));
-    });
-  }, []);
-
-  const hoje = new Date();
-  const dataInicioObj = dataInicio ? isoParaDate(dataInicio) : null;
-  const dataFimObj = dataInicioObj ? somarMeses(dataInicioObj, 6) : null;
-
-  const toggleDia = (d) => {
-    setDiasSel(prev => {
-      if (prev.includes(d)) return prev.filter(x=>x!==d);
-      if (prev.length < freq) return [...prev, d];
-      return prev;
-    });
-    setErros(e => ({...e, dias: null}));
+  const {useState,useEffect}=React, h=React.createElement;
+  const [nome,setNome]=useState(""), [manual,setManual]=useState(false), [modalidade,setModalidade]=useState("Individual");
+  const [periodo,setPeriodo]=useState(12), [inicio,setInicio]=useState(""), [fim,setFim]=useState(""), [dias,setDias]=useState([2,4]);
+  const [venc,setVenc]=useState(7), [modo,setModo]=useState("aula"), [valor,setValor]=useState(85);
+  const [feriados,setFeriados]=useState(new Set()), [ferEstado,setFerEstado]=useState("idle"), [ajustes,setAjustes]=useState({});
+  const [dialog,setDialog]=useState(""), [erro,setErro]=useState(""), [gerando,setGerando]=useState(false);
+  const [rascunhos,setRascunhos]=useState(()=>{try{return JSON.parse(sessionStorage.getItem("tml-propostas-rascunhos")||"[]")}catch{return []}});
+  const P="#1D1050", G="#04392F", C="#FAEAD3", L="#B4A1FF", M="#686775", F="#F6F4FB";
+  const mesNomes=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+  const diasNomes=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
+  const dt=s=>new Date(s+"T12:00:00"), iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const br=s=>s?s.split("-").reverse().join("/"):"—", money=v=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+  const fimPara=(s,n)=>{if(!s)return "";let d=dt(s);return iso(new Date(d.getFullYear(),d.getMonth()+n,0,12))};
+  const fimAnual=inicio?fimPara(inicio,12):"", limite=inicio&&fim?(fim>fimAnual?fim:fimAnual):"";
+  useEffect(()=>{
+    if(!inicio||!limite){setFerEstado("idle");return}
+    let ativo=true;setFerEstado("loading");
+    supabase.from("dias_sem_aula").select("data").gte("data",inicio).lte("data",limite).then(({data,error})=>{
+      if(!ativo)return;if(error){setFerEstado("error");return}
+      setFeriados(new Set((data||[]).map(r=>r.data)));setFerEstado("ready");
+    }).catch(()=>{if(ativo)setFerEstado("error")});
+    return()=>{ativo=false};
+  },[inicio,limite]);
+  const mesesEntre=(a,b)=>{if(!a||!b||a>b)return [];let s=dt(a),e=dt(b),m=new Date(s.getFullYear(),s.getMonth(),1,12),list=[];while(m<=e&&list.length<12){list.push(new Date(m));m.setMonth(m.getMonth()+1)}return list};
+  const base=k=>dias.includes(dt(k).getDay())&&!feriados.has(k);
+  const ativa=k=>Object.prototype.hasOwnProperty.call(ajustes,k)?ajustes[k]:base(k);
+  const calcular=(end,n)=>{let datas=[];if(inicio&&end&&inicio<=end&&end<=fimAnual){for(let d=dt(inicio);d<=dt(end);d.setDate(d.getDate()+1)){let k=iso(d);if(ativa(k))datas.push(k)}}
+    let rateC=Math.round(Math.max(0,Number(valor)||0)*100),totalC=modo==="mensal"?rateC*n:rateC*datas.length;
+    let mensalC=Math.round(totalC/n);if(n>1&&mensalC*(n-1)>totalC)mensalC=Math.floor(totalC/n);let ultimaC=totalC-mensalC*(n-1);
+    return {datas,n,total:totalC/100,mensal:mensalC/100,ultima:ultimaC/100,porAula:datas.length?totalC/100/datas.length:0};
   };
-
-  // ── gerar lista de aulas candidatas ──
-  const gerarAulasIniciais = useCallback((inicio, fim, dias) => {
-    const resultado = {};
-    const cur = new Date(inicio);
-    while (cur <= fim) {
-      const iso = dateParaIso(cur);
-      if (dias.includes(cur.getDay())) {
-        resultado[iso] = !feriados.has(iso);
-      }
-      cur.setDate(cur.getDate()+1);
-    }
-    return resultado;
-  }, [feriados]);
-
-  // ── ir para o calendário ──
-  const irParaCalendario = async () => {
-    const novosErros = {};
-    if (!nomeAluno.trim()) novosErros.nome = "Informe o nome do aluno.";
-    if (!dataInicio) novosErros.data = "Informe a data de início.";
-    if (diasSel.length !== freq) novosErros.dias = `Selecione exatamente ${freq} dia${freq>1?"s":""}.`;
-    if (Object.keys(novosErros).length) { setErros(novosErros); return; }
-    setErros({});
-    setCarregando(true);
-    // Recarrega feriados do período específico para garantir dados frescos
-    const { data: ferData } = await supabase.from("dias_sem_aula")
-      .select("data")
-      .gte("data", dataInicio)
-      .lte("data", dateParaIso(somarMeses(isoParaDate(dataInicio), 6)));
-    const ferSet = new Set((ferData||[]).map(r=>r.data));
-    setFeriados(ferSet);
-    setCarregando(false);
-    const inicio = isoParaDate(dataInicio);
-    const fim = somarMeses(inicio, 6);
-    const toggle = {};
-    const cur = new Date(inicio);
-    while (cur <= fim) {
-      const iso = dateParaIso(cur);
-      if (diasSel.includes(cur.getDay())) {
-        toggle[iso] = !ferSet.has(iso);
-      }
-      cur.setDate(cur.getDate()+1);
-    }
-    setAulasToggle(toggle);
-    setStep(1);
-  };
-
-  const toggleAula = (iso) => {
-    setAulasToggle(prev => {
-      const novo = {...prev, [iso]: !prev[iso]};
-      return novo;
-    });
-    setToastMsg({ iso, ativando: !aulasToggle[iso] });
-    setTimeout(() => setToastMsg(null), 2000);
-  };
-
-  const totalAulas = Object.values(aulasToggle).filter(Boolean).length;
-  const valorPorAula = freq === 1 ? (Number(valor1x) || 0) : (Number(valor2x) || 0);
-  const mensalidade = totalAulas * valorPorAula / 6;
-
-  // ── calcular datas das parcelas ──
-  const calcularParcelas = () => {
-    const inicio = isoParaDate(dataInicio);
-    return Array.from({length:6}, (_,i) => {
-      const d = new Date(inicio.getFullYear(), inicio.getMonth()+i, vencimento);
-      return dateParaIso(d);
-    });
-  };
-
-  // ── gerar PDF ──
-  const gerarPDF = () => {
-    setGerando(true);
-    try {
-      const doc = new window.jspdf.jsPDF();
-
-      doc.addFileToVFS("Poppins-Regular.ttf", POPPINS_REGULAR_B64);
-      doc.addFont("Poppins-Regular.ttf", "Poppins", "normal");
-      doc.addFileToVFS("Poppins-SemiBold.ttf", POPPINS_SEMIBOLD_B64);
-      doc.addFont("Poppins-SemiBold.ttf", "Poppins", "semibold");
-      doc.addFileToVFS("Poppins-Bold.ttf", POPPINS_BOLD_B64);
-      doc.addFont("Poppins-Bold.ttf", "Poppins", "bold");
-
-      const W = 210, H = 297, mg = 20;
-      const verdeEscuro = [4,57,47], laranja = [255,92,35];
-      const roxo = [29,16,80], lavanda = [180,161,255], creme = [250,234,211];
-      const cinzaClaro = [245,244,242], cinzaMedio = [210,208,205];
-      const branco = [255,255,255];
-
-      const fn  = (w) => doc.setFont("Poppins", w);
-      const fc  = (...c) => doc.setFillColor(...c);
-      const tc  = (...c) => doc.setTextColor(...c);
-      const sz  = (n) => doc.setFontSize(n);
-      const txt = (t, x, y, o) => doc.text(String(t), x, y, o||{});
-      const rr  = (x,y,w,h,r,mode) => doc.roundedRect(x,y,w,h,r,r,mode||"F");
-
-      const mensFormatada  = mensalidade.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-      const totalFormatado = (totalAulas*valorPorAula).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-      const vAulaFmt       = valorPorAula.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-      const parcelas       = calcularParcelas();
-      const aulasAtivas    = Object.entries(aulasToggle).filter(([,v])=>v).map(([k])=>k).sort();
-      const diasNomesArr   = ["Dom","Seg","Ter","Qua","Qui","Sex","Sab"];
-      const mesesNomesArr  = ["Janeiro","Fevereiro","Marco","Abril","Maio","Junho",
-                               "Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-      const mesesAbrev     = ["Jan","Fev","Mar","Abr","Mai","Jun",
-                               "Jul","Ago","Set","Out","Nov","Dez"];
-      const diasStr = diasSel.slice().sort((a,b)=>a-b).map(d=>diasNomesArr[d]).join(", ");
-
-      // ── moldura: fundo verde + área branca interna ──
-      const moldura = () => {
-        fc(...verdeEscuro); doc.rect(0,0,W,H,"F");
-        fc(...branco); rr(9,9,W-18,H-18,3,"F");
-      };
-
-      // ── rodapé ──
-      const rodape = (pag, total) => {
-        fc(...verdeEscuro); doc.rect(0,H-14,W,14,"F");
-        tc(...lavanda); sz(7.5); fn("normal");
-        txt("Teacher Mari Lessons", mg, H-6);
-        txt(pag+" / "+total, W-mg, H-6, {align:"right"});
-      };
-
-      // ════════════════════════════════════════
-      // PÁG 1 — RESUMO + PARCELAS
-      // ════════════════════════════════════════
-      moldura();
-
-      let y = 18;
-
-      // logo (base64, sem distorção — mesma do relatório)
-      doc.addImage("data:image/png;base64,"+LOGO_PDF_B64, "PNG", mg, y-2, 24, 24);
-
-      // título estilo relatório
-      fn("bold"); sz(20); tc(...verdeEscuro);
-      txt("Proposta de Contrato", mg, y+28);
-      sz(14); tc(...laranja); fn("semibold");
-      txt(nomeAluno.toUpperCase(), mg, y+38);
-
-      // chips à direita (estilo relatório)
-      const chipsX = 128, chipsW = W-mg-chipsX;
-      let chipY = y+3;
-      const infos = [
-        ["FREQUENCIA", (freq===1?"1x":"2x")+" por semana  |  "+diasStr],
-        ["INICIO", formatarBR(dataInicio)],
-        ["TERMINO", formatarBR(dateParaIso(dataFimObj))],
-      ];
-      infos.forEach(info => {
-        doc.setDrawColor(...lavanda); doc.setLineWidth(0.3);
-        fc(...branco); rr(chipsX, chipY, chipsW, 10, 2, "S");
-        fn("bold"); sz(8); tc(...roxo);
-        txt(info[0]+":", chipsX+4, chipY+6.5);
-        const lw = doc.getTextWidth(info[0]+":");
-        fn("normal"); sz(8);
-        txt(info[1], chipsX+6+lw, chipY+6.5, {maxWidth: chipsW-lw-10});
-        chipY += 11;
-      });
-
-      y += 52;
-
-      // linha divisória
-      doc.setDrawColor(...cinzaMedio); doc.setLineWidth(0.4);
-      doc.line(mg, y, W-mg, y);
-      y += 8;
-
-      // ── 3 métricas ──
-      const mW = (W-2*mg-8)/3;
-      const met = [
-        {label:"TOTAL DE AULAS", val: String(totalAulas)+" aulas"},
-        {label:"VALOR POR AULA",  val: vAulaFmt},
-        {label:"TOTAL DO CONTRATO", val: totalFormatado},
-      ];
-      met.forEach((m,i) => {
-        const mx = mg + i*(mW+4);
-        fc(...cinzaClaro); rr(mx, y, mW, 20, 3);
-        tc(130,128,125); sz(6); fn("semibold");
-        txt(m.label, mx+4, y+7);
-        tc(...roxo); sz(9); fn("bold");
-        txt(m.val, mx+4, y+16);
-      });
-      y += 26;
-
-      // ── faixa mensalidade laranja ──
-      fc(...laranja); rr(mg, y, W-2*mg, 16, 3);
-      tc(...branco); sz(7.5); fn("semibold");
-      txt("MENSALIDADE  (6 parcelas iguais)", mg+6, y+6.5);
-      sz(12); fn("bold");
-      txt(mensFormatada, mg+6, y+13.5);
-      sz(8); fn("normal");
-      txt("por mes", W-mg-6, y+13.5, {align:"right"});
-      y += 22;
-
-      // ── tabela parcelas ──
-      tc(...roxo); sz(9); fn("bold");
-      txt("Cronograma de parcelas", mg, y);
-      y += 6;
-
-      // cabeçalho tabela — fundo verde escuro
-      fc(...verdeEscuro); doc.rect(mg, y, W-2*mg, 7, "F");
-      tc(...lavanda); sz(7); fn("semibold");
-      txt("Parcela", mg+3, y+5);
-      txt("Vencimento", mg+50, y+5);
-      txt("Valor", W-mg-3, y+5, {align:"right"});
-      y += 7;
-
-      parcelas.forEach((iso,i) => {
-        const bgP = i%2===0 ? cinzaClaro : branco;
-        doc.setFillColor(...bgP); doc.rect(mg, y, W-2*mg, 7, "F");
-        tc(...roxo); sz(8);
-        fn("semibold"); txt(String(i+1)+"a parcela", mg+3, y+5);
-        fn("normal");   txt(formatarBR(iso), mg+50, y+5);
-        fn("semibold"); tc(...laranja); txt(mensFormatada, W-mg-3, y+5, {align:"right"});
-        y += 7;
-      });
-
-      rodape(1, 2);
-
-      // ════════════════════════════════════════
-      // PÁG 2 — CALENDÁRIOS 3×2
-      // ════════════════════════════════════════
-      doc.addPage(); moldura();
-      y = 18;
-
-      // mini cabeçalho pág 2
-      doc.addImage("data:image/png;base64,"+LOGO_PDF_B64, "PNG", mg, y-2, 20, 20);
-      fn("semibold"); sz(9); tc(130,128,125);
-      txt("Proposta de Contrato  |  "+nomeAluno, mg+24, y+6);
-      y += 26;
-
-      doc.setDrawColor(...cinzaMedio); doc.setLineWidth(0.4);
-      doc.line(mg, y, W-mg, y);
-      y += 7;
-
-      tc(...roxo); sz(9); fn("bold");
-      txt("Datas das aulas ("+String(totalAulas)+" aulas confirmadas)", mg, y);
-      y += 7;
-
-      // agrupar por mês
-      const porMes = {};
-      aulasAtivas.forEach(iso => {
-        const p = iso.split("-");
-        const chave = p[0]+"-"+p[1];
-        if (!porMes[chave]) porMes[chave] = {ano:parseInt(p[0]), mes:parseInt(p[1])-1, dias:new Set()};
-        porMes[chave].dias.add(parseInt(p[2]));
-      });
-      const grupos = Object.values(porMes);
-
-      // calendários 3×2
-      const nCols = 3;
-      const calW  = (W - 2*mg - (nCols-1)*5) / nCols;
-      const calH  = 50;
-      const colGap = 5, rowGap = 5;
-
-      grupos.forEach((g, gi) => {
-        const col = gi % nCols;
-        const row = Math.floor(gi / nCols);
-        const cx  = mg + col*(calW+colGap);
-        const cy  = y  + row*(calH+rowGap);
-
-        // cabeçalho creme
-        fc(...creme); rr(cx, cy, calW, 7.5, 2);
-        tc(...roxo); sz(6.5); fn("bold");
-        txt(mesesAbrev[g.mes]+" "+g.ano, cx+3, cy+5.5);
-        tc(130,128,125); sz(6); fn("normal");
-        txt(String(g.dias.size)+" aulas", cx+calW-3, cy+5.5, {align:"right"});
-
-        // dias da semana
-        const dows = ["D","S","T","Q","Q","S","S"];
-        const cellW = calW/7;
-        dows.forEach((d,di) => {
-          tc(180,178,175); sz(5); fn("semibold");
-          txt(d, cx+di*cellW+cellW/2, cy+12, {align:"center"});
+  const meses=mesesEntre(inicio,fim), n=meses.length||periodo, resumo=calcular(fim,n);
+  const valido=Boolean(inicio&&fim&&fim>=inicio&&fim<=fimAnual&&meses.length);
+  const pronto=valido&&ferEstado==="ready";
+  const parcelas=meses.map((m,i)=>({data:iso(new Date(m.getFullYear(),m.getMonth(),Math.min(Number(venc)||7,new Date(m.getFullYear(),m.getMonth()+1,0).getDate()),12)),valor:i===n-1?resumo.ultima:resumo.mensal}));
+  const trocarPeriodo=p=>{setPeriodo(p);setFim(fimPara(inicio,p));setAjustes({})};
+  const trocarInicio=s=>{setInicio(s);setFim(fimPara(s,periodo));setAjustes({})};
+  const validar=()=>{let msg=!nome.trim()?"Informe o nome do aluno.":!valido?"Informe um período válido de até 12 meses.":ferEstado!=="ready"?"Aguarde a confirmação dos feriados cadastrados.":!dias.length?"Selecione os dias da semana.":!resumo.datas.length?"Inclua pelo menos uma aula.":!(Number(valor)>0)?"Informe um valor positivo.":!(Number(venc)>=1&&Number(venc)<=28)?"Informe um vencimento entre 1 e 28.":"";
+    setErro(msg);return !msg};
+  const salvar=()=>{if(!validar())return;let r={id:Date.now(),nome,modalidade,periodo,inicio,fim,dias,venc,modo,valor,ajustes,mensal:resumo.mensal};let list=[r,...rascunhos];setRascunhos(list);try{sessionStorage.setItem("tml-propostas-rascunhos",JSON.stringify(list))}catch{}setDialog("historico")};
+  const abrirRascunho=r=>{setNome(r.nome);setManual(true);setModalidade(r.modalidade);setPeriodo(r.periodo);setInicio(r.inicio);setFim(r.fim);setDias(r.dias);setVenc(r.venc);setModo(r.modo);setValor(r.valor);setAjustes(r.ajustes);setDialog("")};
+  const gerarPDF=()=>{
+    if(!validar())return;setGerando(true);
+    try{
+      const doc=new window.jspdf.jsPDF(), W=210,H=297,mg=15.2,iw=W-2*mg;
+      [["Regular","normal",POPPINS_REGULAR_B64],["SemiBold","semibold",POPPINS_SEMIBOLD_B64],["Bold","bold",POPPINS_BOLD_B64]].forEach(([name,weight,data])=>{doc.addFileToVFS("Poppins-"+name+".ttf",data);doc.addFont("Poppins-"+name+".ttf","Poppins",weight)});
+      const purple=[29,16,80],green=[4,57,47],cream=[250,234,211],lav=[180,161,255],white=[255,255,255],pale=[246,244,251],muted=[104,103,117],pink=[250,221,221];
+      const rect=(x,y,w,ht,col,r=0)=>{doc.setFillColor(...col);r?doc.roundedRect(x,y,w,ht,r,r,"F"):doc.rect(x,y,w,ht,"F")};
+      const txt=(s,x,y,size=10,color=purple,weight="normal",opts={})=>{doc.setFont("Poppins",weight);doc.setFontSize(size);doc.setTextColor(...color);doc.text(String(s),x,y,opts)};
+      const circle=(x,y,r,col)=>{doc.setFillColor(...col);doc.circle(x,y,r,"F")};
+      const pageCount=1+Math.ceil(meses.length/6);
+      const header=page=>{rect(0,0,W,3.2,green);rect(0,282,W,15,green);doc.addImage("data:image/png;base64,"+LOGO_PDF_B64,"PNG",mg,8,25,25);txt(meses[0].getFullYear()+"  •  PLANO "+(n===12?"ANUAL":n===6?"SEMESTRAL":n+" MESES"),W-mg,18,9,green,"bold",{align:"right"});txt("Teacher Mari Lessons",mg,291,9,white);txt(page+" / "+pageCount,W-mg,291,9,white,"normal",{align:"right"})};
+      header(1);
+      txt("Proposta de Aulas",mg,40,26,purple,"bold");
+      txt(nome+", seu plano personalizado",mg,50,13,green,"normal",{maxWidth:iw});
+      rect(mg,58,iw,40,cream,5);
+      const half=mg+iw/2;
+      txt("PERÍODO DO PLANO",mg+6,67,9,green,"bold");txt(n+" meses",mg+6,75,15,purple,"bold");
+      txt("FREQUÊNCIA",half,67,9,green,"bold");txt(dias.length+" aula"+(dias.length===1?"":"s")+" por semana",half,75,14,purple,"bold");
+      txt("INÍCIO E TÉRMINO",mg+6,85,8,green,"bold");txt(br(inicio)+" a "+br(fim),mg+6,92,10);
+      txt("DIAS DAS AULAS",half,85,8,green,"bold");txt(dias.length<=3?dias.slice().sort().map(d=>diasNomes[d]).join(", "):dias.slice().sort().map(d=>diasNomes[d].slice(0,3)).join(", "),half,92,9,purple,"normal",{maxWidth:iw/2-5});
+      rect(mg,104,iw,35,purple,5);txt("MENSALIDADE FIXA",mg+6,113,10,lav,"bold");
+      txt(money(resumo.mensal),mg+6,129,30,white,"bold");txt("/ mês",mg+88,129,12,white);
+      txt(n+" mensalidades",W-mg-6,122,9,white,"normal",{align:"right"});
+      if(resumo.ultima!==resumo.mensal)txt("Última: "+money(resumo.ultima),W-mg-6,130,8,lav,"normal",{align:"right"});
+      const mw=(iw-6)/3;
+      [["AULAS PROGRAMADAS",resumo.datas.length+" aulas"],["VALOR POR AULA",money(resumo.porAula)],["INVESTIMENTO TOTAL",money(resumo.total)]].forEach(([label,val],i)=>{let x=mg+i*(mw+3);rect(x,143,mw,24,pale,3);txt(label,x+4,150,7.3,green,"bold");txt(val,x+4,160,14,purple,"bold")});
+      txt("O investimento é distribuído ao longo do plano, mantendo uma mensalidade fixa, independentemente da quantidade de aulas programadas em cada mês.",mg,174,9,muted,"normal",{maxWidth:iw});
+      txt("Calendário de pagamentos",mg,191,15,purple,"bold");
+      rect(mg,196,iw,8,green,2);txt("Mensalidade",mg+4,202,9,white,"bold");txt("Vencimento",mg+65,202,9,white,"bold");txt("Valor",W-mg-4,202,9,white,"bold",{align:"right"});
+      const rowH=n>6?6.1:10.4;
+      parcelas.forEach((r,i)=>{let y=204+i*rowH;if(i%2===0)rect(mg,y,iw,rowH,pale);txt((i+1)+"ª mensalidade",mg+4,y+rowH*.72,n>6?8:9);txt(br(r.data),mg+65,y+rowH*.72,n>6?8:9);txt(money(r.valor),W-mg-4,y+rowH*.72,n>6?8:9,purple,"bold",{align:"right"})});
+      let ativos=new Set(resumo.datas);
+      for(let offset=0;offset<meses.length;offset+=6){
+        doc.addPage();header(2+offset/6);txt("Calendário de aulas",mg,40,24,purple,"bold");
+        const grupo=meses.slice(offset,offset+6);
+        txt(resumo.datas.length+" aulas programadas  •  "+mesNomes[grupo[0].getMonth()]+" "+grupo[0].getFullYear()+" a "+mesNomes[grupo[grupo.length-1].getMonth()]+" "+grupo[grupo.length-1].getFullYear(),mg,49,10,green);
+        const cw=(iw-8)/3;
+        grupo.forEach((m,i)=>{let x=mg+(i%3)*(cw+4),y=56+Math.floor(i/3)*73,yy=m.getFullYear(),mm=m.getMonth(),prefix=iso(m).slice(0,7),num=resumo.datas.filter(k=>k.startsWith(prefix)).length;
+          rect(x,y,cw,66,pale,3);rect(x,y,cw,10,cream,3);txt(mesNomes[mm].slice(0,3)+" "+yy,x+3,y+6.7,8,purple,"bold");txt(num+" aulas",x+cw-3,y+6.7,6.5,green,"normal",{align:"right"});
+          let cell=cw/7;
+          ["D","S","T","Q","Q","S","S"].forEach((s,j)=>txt(s,x+(j+.5)*cell,y+16,7,muted,"bold",{align:"center"}));
+          for(let d=1;d<=new Date(yy,mm+1,0).getDate();d++){let idx=m.getDay()+d-1,k=iso(new Date(yy,mm,d,12)),cx=x+(idx%7+.5)*cell,cy=y+22+Math.floor(idx/7)*7.1,on=ativos.has(k),fer=feriados.has(k);
+            if(on||fer)circle(cx,cy-1,3.4,on?green:pink);txt(d,cx,cy,7,on?white:fer?[158,76,76]:muted,on?"bold":"normal",{align:"center"});
+          }
         });
-
-        // células de dia
-        const primeiroDia = new Date(g.ano, g.mes, 1).getDay();
-        const diasNoMes   = new Date(g.ano, g.mes+1, 0).getDate();
-        for (let d=1; d<=diasNoMes; d++) {
-          const idx  = primeiroDia + d - 1;
-          const dc   = idx % 7;
-          const dr   = Math.floor(idx/7);
-          const dx   = cx + dc*cellW + cellW/2;
-          const dy   = cy + 16 + dr*7;
-          const isoD = g.ano+"-"+String(g.mes+1).padStart(2,"0")+"-"+String(d).padStart(2,"0");
-          const eFeriado = feriados.has(isoD);
-          if (g.dias.has(d)) {
-            // aula confirmada: círculo verde escuro
-            fc(...verdeEscuro); doc.circle(dx, dy-2, 2.8, "F");
-            tc(...lavanda); sz(5); fn("bold");
-            txt(String(d), dx, dy, {align:"center"});
-          } else if (eFeriado) {
-            // feriado: círculo rosa claro
-            fc(252,228,228); doc.circle(dx, dy-2, 2.8, "F");
-            tc(210,150,150); sz(5); fn("normal");
-            txt(String(d), dx, dy, {align:"center"});
-          } else {
-            // dia normal sem aula: só número discreto, sem círculo
-            tc(...cinzaMedio); sz(5); fn("normal");
-            txt(String(d), dx, dy, {align:"center"});
-          }
-        }
-      });
-
-      // legenda
-      const legY = y + Math.ceil(grupos.length/nCols)*(calH+rowGap) + 3;
-      fc(...verdeEscuro); doc.circle(mg+3, legY-2, 3, "F");
-      tc(...roxo); sz(7); fn("normal");
-      txt("Aula confirmada", mg+8, legY);
-      fc(252,228,228); doc.circle(mg+50, legY-2, 3, "F");
-      tc(180,120,120); sz(7);
-      txt("Feriado", mg+55, legY);
-
-      // ── cláusula: ao final da pág 2, acima do rodapé ──
-      const clausulaY = H - 46;
-      doc.setDrawColor(...cinzaMedio); doc.setLineWidth(0.4);
-      doc.line(mg, clausulaY, W-mg, clausulaY);
-
-      fc(...creme); rr(mg, clausulaY+4, W-2*mg, 24, 3);
-      tc(...roxo); sz(9); fn("bold");
-      txt("E se eu precisar encerrar antes?", mg+6, clausulaY+12);
-      tc(80,78,75); sz(8.5); fn("normal");
-      doc.text(
-        "Sem problemas! \u00c9 s\u00f3 avisar com 30 dias de anteced\u00eancia. Ap\u00f3s o per\u00edodo de aviso, as parcelas restantes ser\u00e3o canceladas.",
-        mg+6, clausulaY+20,
-        { maxWidth: W-2*mg-12 }
-      );
-
-      rodape(2, 2);
-
-      const nomeArq = "proposta-"+nomeAluno.replace(/\s+/g,"-").toLowerCase()+"-"+dataInicio+".pdf";
-      doc.save(nomeArq);
-    } catch(e) {
-      alert("Erro ao gerar PDF: "+e.message);
-    }
-    setGerando(false);
-  };
-
-
-
-  // ── helpers de estilo ──
-  const cardStyle = { background:"#FFF", borderRadius:"16px", padding:"18px 20px", marginBottom:"12px", boxShadow:"0 2px 8px rgba(29,16,80,0.06)" };
-  const labelStyle = { fontSize:"12px", fontWeight:600, color:palette.purple, display:"block", marginBottom:"5px" };
-  const inputStyle = { width:"100%", padding:"9px 12px", borderRadius:"10px", border:`1.5px solid ${palette.lavender}55`, fontSize:"13px", fontFamily:"'Poppins',sans-serif", color:palette.purple, outline:"none" };
-  const btnPrimary = { width:"100%", padding:"13px", borderRadius:"10px", border:"none", background:palette.orange, color:"#FFF", fontSize:"14px", fontWeight:700, cursor:"pointer", fontFamily:"'Poppins',sans-serif" };
-  const btnSecondary = { width:"100%", padding:"11px", borderRadius:"10px", border:`1.5px solid ${palette.purple}`, background:"transparent", color:palette.purple, fontSize:"13px", fontWeight:600, cursor:"pointer", fontFamily:"'Poppins',sans-serif" };
-  const sectionTitle = { fontSize:"11px", fontWeight:600, color:`${palette.purple}99`, textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:"8px" };
-
-  // ── renderização do calendário ──
-  const renderCalendario = () => {
-    if (!dataInicioObj || !dataFimObj) return null;
-    const meses = [];
-    let cur = new Date(dataInicioObj.getFullYear(), dataInicioObj.getMonth(), 1);
-    const ultimoMes = new Date(dataFimObj.getFullYear(), dataFimObj.getMonth(), 1);
-    while (cur <= ultimoMes) {
-      meses.push(new Date(cur));
-      cur.setMonth(cur.getMonth()+1);
-    }
-    return meses.map((mesDate, mi) => {
-      const mes = mesDate.getMonth();
-      const ano = mesDate.getFullYear();
-      const primeiroDia = new Date(ano,mes,1).getDay();
-      const diasNoMes = new Date(ano,mes+1,0).getDate();
-      const celulas = [];
-      // cabeçalho dias da semana
-      DIAS_NOMES.forEach(dn => celulas.push(
-        <div key={"h"+dn} style={{ textAlign:"center", fontSize:"10px", fontWeight:600, color:`${palette.purple}88`, padding:"3px 0" }}>{dn}</div>
-      ));
-      // células vazias
-      for(let i=0; i<primeiroDia; i++) celulas.push(<div key={"e"+i} />);
-      // dias
-      for(let d=1; d<=diasNoMes; d++) {
-        const data = new Date(ano,mes,d);
-        const iso = dateParaIso(data);
-        const foraDoRange = data < dataInicioObj || data > dataFimObj;
-        const eFeriado = feriados.has(iso);
-        const eAula = iso in aulasToggle;
-        const ativa = aulasToggle[iso];
-        let bg = "transparent", cor = `${palette.purple}88`, fw = 400, cursor = "default", borda = "1.5px solid transparent", textDec = "none";
-        if (!foraDoRange) {
-          if (eFeriado) { bg="#F7C1C1"; cor="#791F1F"; textDec="line-through"; }
-          else if (eAula) {
-            if (ativa) { bg=palette.purple; cor=palette.lavender; fw=700; cursor="pointer"; }
-            else { bg="transparent"; cor:`${palette.purple}44`; borda=`1.5px dashed ${palette.purple}44`; textDec="line-through"; cursor="pointer"; }
-          }
-        } else { cor=`${palette.purple}33`; }
-        celulas.push(
-          <div key={d}
-            onClick={eAula && !foraDoRange && !eFeriado ? ()=>toggleAula(iso) : undefined}
-            title={eFeriado ? "Feriado/sem aula" : eAula && !ativa ? "Clique para reativar" : eAula && ativa ? "Clique para remover" : ""}
-            style={{ aspectRatio:"1", display:"flex", alignItems:"center", justifyContent:"center", borderRadius:"6px", fontSize:"11px", fontWeight:fw, color:cor, background:bg, cursor:cursor, border:borda, textDecoration:textDec, transition:"all 0.1s" }}>
-            {d}
-          </div>
-        );
+        circle(mg+2,204,2.2,green);txt("Aula programada",mg+7,205,9,muted);circle(mg+57,204,2.2,pink);txt("Feriado / recesso",mg+62,205,9,muted);
+        if(offset+6>=meses.length){rect(mg,221,iw,38,cream,5);txt("Flexibilidade para você",mg+6,231,15,green,"bold");txt("Caso precise encerrar seu plano antes do término previsto, basta comunicar com 30 dias de antecedência. Após esse período, as mensalidades futuras serão canceladas.",mg+6,240,10,purple,"normal",{maxWidth:iw-12})}
       }
-      return (
-        <div key={mi} style={{ marginBottom:"20px" }}>
-          <p style={{ fontSize:"13px", fontWeight:700, color:palette.purple, marginBottom:"8px" }}>{MESES_NOMES[mes]} {ano}</p>
-          <div style={{ display:"grid", gridTemplateColumns:"repeat(7,1fr)", gap:"3px" }}>{celulas}</div>
-        </div>
-      );
-    });
+      doc.save("proposta-"+nome.trim().replace(/\s+/g,"-").toLowerCase()+"-"+inicio+".pdf");
+    }catch(e){setErro("Erro ao gerar PDF: "+e.message)}finally{setGerando(false)}
   };
-
-  // ────────────── STEP 0 — CONFIGURAÇÃO ──────────────
-  if (step === 0) return (
-    <div>
-      {/* Header */}
-      <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"20px" }}>
-        <div>
-          <p style={{ fontSize:"18px", fontWeight:700, color:palette.purple, margin:0 }}>Gerar proposta</p>
-          <p style={{ fontSize:"12px", color:`${palette.purple}99`, margin:0 }}>Contrato de 6 meses</p>
-        </div>
-        <div style={{ background:palette.cream, borderRadius:"10px", padding:"6px 14px", fontSize:"12px", fontWeight:600, color:palette.purple }}>Teacher Mari Lessons</div>
-      </div>
-
-      {/* Aluno */}
-      <p style={sectionTitle}>1. Aluno</p>
-      <div style={cardStyle}>
-        <label style={labelStyle}>Nome do aluno</label>
-        {students && students.length > 0 ? (
-          <select value={nomeAluno} onChange={e=>{ setNomeAluno(e.target.value); setErros(er=>({...er,nome:null})); }}
-            style={{...inputStyle, appearance:"none", backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%231D1050' strokeWidth='1.5' fill='none'/%3E%3C/svg%3E")`, backgroundRepeat:"no-repeat", backgroundPosition:"right 12px center", paddingRight:"32px" }}>
-            <option value="">Selecionar aluno cadastrado…</option>
-            {[...new Set(students.map(s=>s.nome))].sort().map(n=><option key={n} value={n}>{n}</option>)}
-            <option value="__manual__">— Digitar manualmente —</option>
-          </select>
-        ) : null}
-        {(nomeAluno === "__manual__" || !students || students.length === 0) && (
-          <input type="text" placeholder="Nome completo do aluno"
-            value={nomeAluno === "__manual__" ? "" : nomeAluno}
-            onChange={e=>{ setNomeAluno(e.target.value); setErros(er=>({...er,nome:null})); }}
-            style={{...inputStyle, marginTop: students && students.length > 0 ? "10px" : "0"}} />
-        )}
-        {erros.nome && <p style={{ fontSize:"12px", color:"#E24B4A", margin:"6px 0 0" }}>{erros.nome}</p>}
-      </div>
-
-      {/* Frequência */}
-      <p style={sectionTitle}>2. Frequência</p>
-      <div style={cardStyle}>
-        <div style={{ display:"flex", gap:"10px", marginBottom:"16px" }}>
-          {[1,2].map(f=>(
-            <button key={f} onClick={()=>{ setFreq(f); setDiasSel([]); setErros(er=>({...er,dias:null})); }}
-              style={{ flex:1, padding:"10px 8px", borderRadius:"8px", border:"none", fontSize:"13px", fontWeight:600, cursor:"pointer", fontFamily:"'Poppins',sans-serif",
-                background: freq===f ? palette.orange : palette.cream, color: freq===f ? "#FFF" : palette.purple }}>
-              {f}× por semana
-            </button>
-          ))}
-        </div>
-        <label style={labelStyle}>Dia{freq>1?"s":""} fixo{freq>1?"s":""} da semana</label>
-        <div style={{ display:"flex", gap:"8px", flexWrap:"wrap" }}>
-          {DIAS_LABELS.map((l,i)=>(
-            <button key={i} onClick={()=>toggleDia(i)}
-              style={{ width:"34px", height:"34px", borderRadius:"50%", border:`1.5px solid ${diasSel.includes(i)?palette.purple:palette.lavender+"88"}`, fontSize:"11px", fontWeight:600, cursor:"pointer", fontFamily:"'Poppins',sans-serif",
-                background: diasSel.includes(i) ? palette.purple : "transparent", color: diasSel.includes(i) ? "#FFF" : palette.purple }}>
-              {l}
-            </button>
-          ))}
-        </div>
-        {erros.dias && <p style={{ fontSize:"12px", color:"#E24B4A", margin:"8px 0 0" }}>{erros.dias}</p>}
-        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"12px", marginTop:"16px" }}>
-          <div>
-            <label style={labelStyle}>Valor/aula · 1× semana (R$)</label>
-            <input type="number" min="0" step="0.01" value={valor1x}
-              onChange={e=>setValor1x(e.target.value)}
-              style={{...inputStyle, textAlign:"right"}} />
-          </div>
-          <div>
-            <label style={labelStyle}>Valor/aula · 2× semana (R$)</label>
-            <input type="number" min="0" step="0.01" value={valor2x}
-              onChange={e=>setValor2x(e.target.value)}
-              style={{...inputStyle, textAlign:"right"}} />
-          </div>
-        </div>
-      </div>
-
-      {/* Período e vencimento */}
-      <p style={sectionTitle}>3. Período e vencimento</p>
-      <div style={cardStyle}>
-        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"14px", marginBottom:"16px" }}>
-          <div>
-            <label style={labelStyle}>Data de início</label>
-            <input type="date" value={dataInicio} onChange={e=>{ setDataInicio(e.target.value); setErros(er=>({...er,data:null})); }}
-              style={{...inputStyle}} />
-            {erros.data && <p style={{ fontSize:"12px", color:"#E24B4A", margin:"4px 0 0" }}>{erros.data}</p>}
-          </div>
-          <div>
-            <label style={labelStyle}>Data de término</label>
-            <input type="text" readOnly value={dataFimObj ? formatarBR(dateParaIso(dataFimObj)) : "—"}
-              style={{...inputStyle, background:palette.cream, color:`${palette.purple}88`}} />
-            <p style={{ fontSize:"10px", color:`${palette.purple}66`, marginTop:"4px" }}>Calculado automaticamente</p>
-          </div>
-        </div>
-        <label style={labelStyle}>Vencimento das parcelas</label>
-        <div style={{ display:"flex", gap:"8px" }}>
-          {[5,7,10].map(v=>(
-            <button key={v} onClick={()=>setVencimento(v)}
-              style={{ padding:"8px 18px", borderRadius:"8px", border:`1.5px solid ${vencimento===v?palette.purple:palette.lavender+"88"}`, fontSize:"13px", fontWeight:600, cursor:"pointer", fontFamily:"'Poppins',sans-serif",
-                background: vencimento===v ? palette.purple : "transparent", color: vencimento===v ? "#FFF" : palette.purple }}>
-              Dia {v}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <button onClick={irParaCalendario} disabled={carregando}
-        style={{...btnPrimary, opacity: carregando ? 0.7 : 1}}>
-        {carregando ? "Carregando feriados…" : "Ver calendário para confirmar →"}
-      </button>
-    </div>
-  );
-
-  // ────────────── STEP 1 — CALENDÁRIO ──────────────
-  if (step === 1) return (
-    <div>
-      <div style={{ display:"flex", alignItems:"center", gap:"10px", marginBottom:"16px" }}>
-        <button onClick={()=>setStep(0)}
-          style={{ border:"none", background:palette.cream, borderRadius:"8px", padding:"7px 12px", cursor:"pointer", fontSize:"13px", color:palette.purple, fontWeight:600, fontFamily:"'Poppins',sans-serif" }}>
-          ← Voltar
-        </button>
-        <div>
-          <p style={{ fontSize:"16px", fontWeight:700, color:palette.purple, margin:0 }}>
-            Confirmar calendário
-          </p>
-          <p style={{ fontSize:"11px", color:`${palette.purple}88`, margin:0 }}>
-            Clique em uma aula para remover ou reativar
-          </p>
-        </div>
-      </div>
-
-      {/* Toast */}
-      {toastMsg && (
-        <div style={{ background: toastMsg.ativando ? palette.lightGreen : palette.cream, color: toastMsg.ativando ? palette.green : palette.purple, fontSize:"12px", fontWeight:600, padding:"8px 14px", borderRadius:"8px", marginBottom:"12px" }}>
-          {toastMsg.ativando ? `✓ Aula de ${formatarBR(toastMsg.iso)} reativada` : `✗ Aula de ${formatarBR(toastMsg.iso)} removida`}
-        </div>
-      )}
-
-      {/* Legenda */}
-      <div style={{ display:"flex", gap:"14px", flexWrap:"wrap", marginBottom:"14px" }}>
-        {[
-          { cor:palette.purple, texto:"Aula confirmada" },
-          { cor:"#F7C1C1", borda:"1px solid #F09595", texto:"Feriado/sem aula" },
-          { cor:"transparent", borda:`1.5px dashed ${palette.purple}44`, texto:"Removida" },
-        ].map(l=>(
-          <div key={l.texto} style={{ display:"flex", alignItems:"center", gap:"5px" }}>
-            <div style={{ width:"12px", height:"12px", borderRadius:"3px", background:l.cor, border:l.borda||"none", flexShrink:0 }}/>
-            <span style={{ fontSize:"11px", color:`${palette.purple}99` }}>{l.texto}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Calendário */}
-      <div style={{ background:"#FFF", borderRadius:"16px", padding:"18px 20px", marginBottom:"12px", boxShadow:"0 2px 8px rgba(29,16,80,0.06)" }}>
-        {renderCalendario()}
-      </div>
-
-      {/* Barra de resumo */}
-      <div style={{ background:palette.cream, borderRadius:"14px", padding:"14px 18px", marginBottom:"12px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-        <div>
-          <p style={{ fontSize:"12px", color:`${palette.purple}88`, margin:0 }}>Aulas confirmadas</p>
-          <p style={{ fontSize:"20px", fontWeight:700, color:palette.purple, margin:0 }}>{totalAulas} aulas</p>
-        </div>
-        <div style={{ textAlign:"right" }}>
-          <p style={{ fontSize:"12px", color:`${palette.purple}88`, margin:0 }}>Mensalidade (÷ 6)</p>
-          <p style={{ fontSize:"22px", fontWeight:700, color:palette.orange, margin:0 }}>
-            {mensalidade.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}
-          </p>
-        </div>
-      </div>
-
-      <button onClick={()=>setStep(2)} style={btnPrimary}>
-        Confirmar e gerar proposta →
-      </button>
-    </div>
-  );
-
-  // ────────────── STEP 2 — RESULTADO ──────────────
-  if (step === 2) {
-    const parcelas = calcularParcelas();
-    const aulasAtivas = Object.entries(aulasToggle).filter(([,v])=>v).map(([k])=>k).sort();
-    return (
-      <div>
-        <div style={{ display:"flex", alignItems:"center", gap:"10px", marginBottom:"16px" }}>
-          <button onClick={()=>setStep(1)}
-            style={{ border:"none", background:palette.cream, borderRadius:"8px", padding:"7px 12px", cursor:"pointer", fontSize:"13px", color:palette.purple, fontWeight:600, fontFamily:"'Poppins',sans-serif" }}>
-            ← Ajustar
-          </button>
-          <p style={{ fontSize:"16px", fontWeight:700, color:palette.purple, margin:0 }}>Proposta gerada</p>
-        </div>
-
-        {/* Resumo */}
-        <div style={{...cardStyle, border:`1.5px solid ${palette.purple}33` }}>
-          <div style={{ display:"flex", gap:"8px", alignItems:"center", marginBottom:"14px", flexWrap:"wrap" }}>
-            <span style={{ background:palette.purple, color:palette.lavender, fontSize:"11px", fontWeight:600, padding:"3px 10px", borderRadius:"20px" }}>
-              {freq}× por semana
-            </span>
-            <span style={{ fontSize:"12px", color:`${palette.purple}88` }}>
-              {formatarBR(dataInicio)} → {formatarBR(dateParaIso(dataFimObj))}
-            </span>
-          </div>
-          {[
-            ["Total de aulas", <span style={{ fontSize:"18px", fontWeight:700, color:palette.purple }}>{totalAulas} aulas</span>],
-            ["Valor por aula", <span style={{ fontSize:"14px", fontWeight:600, color:palette.purple }}>R$ {valorPorAula.toFixed(2).replace(".",",")}</span>],
-          ].map(([label,val])=>(
-            <div key={label} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"10px 0", borderBottom:`0.5px solid ${palette.lavender}44` }}>
-              <span style={{ fontSize:"13px", color:`${palette.purple}88` }}>{label}</span>
-              {val}
-            </div>
-          ))}
-          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"14px 0 0" }}>
-            <span style={{ fontSize:"14px", fontWeight:600, color:palette.purple }}>Mensalidade (× 6)</span>
-            <span style={{ fontSize:"24px", fontWeight:700, color:palette.orange }}>
-              {mensalidade.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}
-            </span>
-          </div>
-        </div>
-
-        {/* Parcelas */}
-        <div style={{ ...cardStyle, background:palette.cream }}>
-          <p style={{ fontSize:"12px", fontWeight:600, color:palette.purple, marginBottom:"10px" }}>Parcelas</p>
-          {parcelas.map((iso,i)=>(
-            <div key={i} style={{ display:"flex", justifyContent:"space-between", fontSize:"12px", padding:"6px 0", borderBottom: i<5 ? `0.5px solid ${palette.lavender}44` : "none" }}>
-              <span style={{ color:`${palette.purple}88` }}>{i+1}ª parcela</span>
-              <span style={{ color:palette.purple, fontWeight:600 }}>{formatarBR(iso)} · {mensalidade.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Datas das aulas (resumo) */}
-        <div style={cardStyle}>
-          <p style={{ fontSize:"12px", fontWeight:600, color:palette.purple, marginBottom:"10px" }}>
-            {totalAulas} aulas confirmadas
-          </p>
-          <div style={{ display:"flex", flexWrap:"wrap", gap:"6px" }}>
-            {aulasAtivas.map(iso=>(
-              <span key={iso} style={{ background:palette.cream, border:`1px solid ${palette.lavender}88`, borderRadius:"6px", padding:"3px 8px", fontSize:"11px", color:palette.purple, fontWeight:500 }}>
-                {formatarBR(iso)}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* Ações */}
-        <div style={{ display:"flex", flexDirection:"column", gap:"10px", marginTop:"4px" }}>
-          <button onClick={gerarPDF} disabled={gerando}
-            style={{...btnPrimary, opacity: gerando ? 0.7 : 1, display:"flex", alignItems:"center", justifyContent:"center", gap:"8px" }}>
-            📄 {gerando ? "Gerando PDF…" : "Baixar proposta em PDF"}
-          </button>
-          <button onClick={()=>{ setStep(0); setNomeAluno(""); setDiasSel([]); setDataInicio(""); setAulasToggle({}); }}
-            style={btnSecondary}>
-            Gerar nova proposta
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return null;
+  const css=".tml-prop{container-type:inline-size;color:#1D1050;font-size:14px}.tml-prop h2{font-size:21px;margin:0}.tml-prop h3{font-size:16px;margin:0 0 12px}.tml-prop p{margin:5px 0}.tml-prop .gp-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(270px,.9fr);gap:16px;align-items:start}.tml-prop .gp-card{background:white;border:1px solid #e8e6ef;border-radius:14px;padding:18px;margin-bottom:14px}.tml-prop .gp-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.tml-prop label{display:block;font-size:12px;font-weight:600;margin-bottom:4px}.tml-prop input,.tml-prop select{width:100%;min-width:0;padding:9px;border:1px solid #ddd9e7;border-radius:8px;background:white;color:#1D1050;font:inherit}.tml-prop button{cursor:pointer;border:1px solid #ddd9e7;border-radius:8px;padding:9px 11px;background:white;color:#1D1050;font-size:12px;font-weight:600}.tml-prop button:disabled{opacity:.5;cursor:not-allowed}.tml-prop button.gp-active,.tml-prop button.gp-primary{background:#04392F;color:white;border-color:#04392F}.tml-prop .gp-seg{display:flex;gap:6px;flex-wrap:wrap}.tml-prop .gp-seg button{flex:1}.tml-prop .gp-calendar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.tml-prop .gp-month{border:1px solid #e8e6ef;border-radius:8px;padding:6px;min-width:0}.tml-prop .gp-mhead{background:#FAEAD3;padding:6px;font-size:11px;font-weight:700;display:flex;justify-content:space-between;gap:2px;border-radius:5px}.tml-prop .gp-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;text-align:center;margin-top:5px;font-size:9px}.tml-prop .gp-days button{padding:0;aspect-ratio:1;border:0;border-radius:50%;font-size:10px;min-width:0}.tml-prop .gp-summary{position:sticky;top:12px}.tml-prop .gp-price{background:#1D1050;color:white;border-radius:12px;padding:16px;margin:12px 0}.tml-prop .gp-price strong{font-size:28px;display:block}.tml-prop small{color:#686775;font-size:12px}.tml-prop .gp-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tml-prop .gp-stats>div{background:#F6F4FB;padding:10px;border-radius:8px}.tml-prop .gp-stats strong{display:block;font-size:18px}.tml-prop .gp-full{width:100%;margin-top:8px}.tml-prop .gp-modal{position:fixed;inset:0;z-index:9999;background:#1d105077;display:flex;align-items:center;justify-content:center;padding:15px}.tml-prop .gp-modal>div{max-width:650px;width:100%;max-height:90vh;overflow:auto;background:white;border-radius:16px;padding:20px}.tml-prop table{width:100%;border-collapse:collapse;font-size:12px}.tml-prop td,.tml-prop th{text-align:left;border-bottom:1px solid #e8e6ef;padding:8px 4px}.tml-prop td:last-child,.tml-prop th:last-child{text-align:right}@container(max-width:700px){.tml-prop .gp-grid{grid-template-columns:1fr}.tml-prop .gp-summary{position:static}}@media(max-width:600px){.tml-prop .gp-fields{grid-template-columns:1fr}.tml-prop .gp-calendar{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:380px){.tml-prop .gp-calendar{grid-template-columns:1fr}}";
+  const el=(tag,props,...children)=>h(tag,props,...children), div=(cls,...children)=>el("div",{className:cls},...children), btn=(label,onClick,cls="",disabled=false)=>el("button",{type:"button",onClick,className:cls,disabled},label);
+  const field=(label,child)=>el("div",null,el("label",null,label),child), input=(type,value,onChange,props={})=>el("input",{type,value,onChange:e=>onChange(e.target.value),...props});
+  const card=(title,...children)=>div("gp-card",el("h3",null,title),...children);
+  const calendar=meses.map(m=>{let mm=m.getMonth(),yy=m.getFullYear(),cells=["D","S","T","Q","Q","S","S"].map((s,i)=>el("b",{key:"h"+i},s));for(let j=0;j<m.getDay();j++)cells.push(el("span",{key:"e"+j}));
+    for(let d=1;d<=new Date(yy,mm+1,0).getDate();d++){let k=iso(new Date(yy,mm,d,12)),enabled=k>=inicio&&k<=fim,on=enabled&&ativa(k),fer=feriados.has(k),extra=on&&!base(k);cells.push(el("button",{key:k,type:"button",disabled:!enabled||!pronto,title:br(k)+(on?" • remover aula":" • adicionar aula"),"aria-pressed":on,onClick:()=>setAjustes(a=>({...a,[k]:!ativa(k)})),style:{background:on?extra?"#FF5C23":G:fer?"#FADDDD":"transparent",color:on?"white":fer?"#98464a":M,textDecoration:enabled&&!on&&base(k)?"line-through":"none"}},d))}
+    return el("div",{className:"gp-month",key:iso(m)},div("gp-mhead",mesNomes[mm].slice(0,3)+" "+yy,el("span",null,resumo.datas.filter(k=>k.startsWith(iso(m).slice(0,7))).length+" aulas")),div("gp-days",...cells))});
+  const tabela=(heads,rows)=>el("table",null,el("thead",null,el("tr",null,...heads.map((x,i)=>el("th",{key:i},x)))),el("tbody",null,...rows.map((r,i)=>el("tr",{key:i},...r.map((x,j)=>el("td",{key:j},x))))));
+  let modalContent=null;
+  if(dialog==="comparar"){let a=calcular(fimPara(inicio,6),6),b=calcular(fimPara(inicio,12),12);modalContent=[el("h3",null,"Comparação de planos"),tabela(["Indicador","6 meses","12 meses"],[["Aulas",a.datas.length,b.datas.length],["Valor por aula",money(a.porAula),money(b.porAula)],["Mensalidade",money(a.mensal),money(b.mensal)],["Investimento total",money(a.total),money(b.total)]])]}
+  if(dialog==="previa")modalContent=[el("h3",null,"Proposta de Aulas • "+nome),div("gp-price",el("small",{style:{color:L}},"MENSALIDADE FIXA"),el("strong",null,money(resumo.mensal))),el("p",null,resumo.datas.length+" aulas • "+money(resumo.total)+" de investimento total"),tabela(["Mensalidade","Vencimento","Valor"],parcelas.map((p,i)=>[(i+1)+"ª",br(p.data),money(p.valor)])),btn(gerando?"Gerando PDF…":"Baixar proposta em PDF",gerarPDF,"gp-primary gp-full",gerando)];
+  if(dialog==="historico")modalContent=[el("h3",null,"Rascunhos desta sessão"),el("small",null,"Armazenados nesta aba; não criam cobranças."),...rascunhos.map(r=>el("div",{key:r.id,style:{marginTop:10,padding:10,background:F,borderRadius:8}},el("p",null,r.nome+" • "+r.periodo+" meses • "+money(r.mensal)),btn("Reabrir",()=>abrirRascunho(r)),btn("Duplicar",()=>abrirRascunho(r)))),!rascunhos.length&&el("p",null,"Nenhum rascunho salvo.")];
+  return div("tml-prop",el("style",null,css),el("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:15}},div("",el("h2",null,"Nova proposta de aulas"),el("small",null,"Configure o plano personalizado e simule o investimento.")),btn("Histórico de rascunhos",()=>setDialog("historico"))),
+  div("gp-grid",div("",
+    card("1. Dados do aluno e do plano",div("gp-fields",
+      field("Nome do aluno",div("",el("select",{value:manual?"__manual__":nome,onChange:e=>{setManual(e.target.value==="__manual__");setNome(e.target.value==="__manual__"?"":e.target.value)}},el("option",{value:""},"Selecionar aluno"),...Array.from(new Set((students||[]).map(s=>s.nome).filter(Boolean))).sort().map(s=>el("option",{key:s,value:s},s)),el("option",{value:"__manual__"},"Digitar manualmente")),manual&&input("text",nome,setNome,{placeholder:"Nome do aluno",style:{marginTop:6}}))),
+      field("Modalidade",el("select",{value:modalidade,onChange:e=>setModalidade(e.target.value)},...["Individual","Dupla","Grupo"].map(s=>el("option",{key:s},s)))),
+      field("Período do plano",div("gp-seg",...([6,12].map(p=>btn(p+" meses",()=>trocarPeriodo(p),periodo===p?"gp-active":""))))),
+      field("Frequência semanal",el("p",{style:{background:F,padding:9,borderRadius:8}},dias.length+" aulas por semana")),
+      field("Data de início",input("date",inicio,trocarInicio)),
+      field("Data de término",input("date",fim,s=>{setFim(s);setAjustes({})},{min:inicio,max:fimAnual}))),
+      el("label",{style:{marginTop:12}},"Dias da semana"),div("gp-seg",...diasNomes.map((s,i)=>btn(s.slice(0,3),()=>{let novo=dias.includes(i)?dias.filter(d=>d!==i):[...dias,i];setDias(novo);if(modo==="aula"&&modalidade==="Individual"&&(Number(valor)===90||Number(valor)===85))setValor(novo.length===1?90:85);setAjustes({})},dias.includes(i)?"gp-active":"")))),
+    card("2. Investimento e pagamento",el("label",null,"Forma de cálculo"),div("gp-seg",btn("Valor por aula",()=>{if(modo==="aula")return;setModo("aula");setValor(Math.round(resumo.porAula*100)/100||85)},modo==="aula"?"gp-active":""),btn("Mensalidade desejada",()=>{if(modo==="mensal")return;setModo("mensal");setValor(resumo.mensal)},modo==="mensal"?"gp-active":"")),div("gp-fields",field(modo==="aula"?"Valor por aula (R$)":"Mensalidade (R$)",input("number",valor,setValor,{min:0,step:.01})),field("Dia de vencimento",input("number",venc,setVenc,{min:1,max:28})))),
+    card("3. Calendário de aulas",el("small",null,ferEstado==="loading"?"Carregando feriados e recessos…":ferEstado==="error"?"Não foi possível consultar os feriados. Altere a data para tentar novamente.":!valido?"Informe as datas de início e término.":"Clique nas datas para incluir ou excluir aulas."),valido&&div("gp-calendar",...calendar),el("p",{style:{fontSize:11,color:M}},"● Verde: aulas programadas  •  Rosa: feriados/recessos  •  Laranja: aulas extras"),btn("Restaurar calendário padrão",()=>setAjustes({}),"gp-full"))
+  ),div("gp-summary",card("Resumo da proposta",el("small",null,(nome||"Aluno")+" • "+modalidade+" • "+n+" meses"),div("gp-price",el("small",{style:{color:L}},"MENSALIDADE ESTIMADA"),el("strong",null,pronto?money(resumo.mensal):"—"),el("small",{style:{color:L}},n+" mensalidades"+(resumo.ultima!==resumo.mensal?" • última: "+money(resumo.ultima):""))),div("gp-stats",div("",el("small",null,"Aulas programadas"),el("strong",null,pronto?resumo.datas.length:"—")),div("",el("small",null,"Valor por aula"),el("strong",null,pronto?money(resumo.porAula):"—"))),el("p",{style:{display:"flex",justifyContent:"space-between",padding:"14px 0",fontWeight:700}},"Investimento total",el("span",null,pronto?money(resumo.total):"—")),btn("Comparar 6 e 12 meses",()=>{if(validar())setDialog("comparar")},"gp-full",!pronto),btn("Visualizar proposta",()=>{if(validar())setDialog("previa")},"gp-primary gp-full",!pronto),btn("Baixar proposta em PDF",gerarPDF,"gp-full",!pronto||gerando),btn("Salvar rascunho",salvar,"gp-full",!pronto),erro&&el("p",{style:{color:"#a53434",fontSize:12}},erro)),card("PDF oficial TML",el("small",null,"Proposta de Aulas • mensalidade, pagamentos e calendário personalizado.")))),
+  dialog&&el("div",{className:"gp-modal",role:"dialog","aria-modal":true},el("div",null,el("div",{style:{textAlign:"right"}},btn("Fechar",()=>setDialog(""))),...modalContent)));
 }
 
 
