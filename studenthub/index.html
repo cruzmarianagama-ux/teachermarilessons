@@ -561,7 +561,7 @@ function PlanejadorSemanalEnxuto({ students, onSelectStudent }) {
     const diaSemanaNome = DIAS_NOMES[data.getDay()];
     const feriado = diasSemAula[dataISO];
     const aulas = [];
-    if (!feriado) {
+    {
       // Aulas regulares (do dias_horarios) que NÃO foram movidas
       turmas.forEach((t) => {
         // Turma encerrada — não gera aulas depois da data_fim
@@ -572,6 +572,7 @@ function PlanejadorSemanalEnxuto({ students, onSelectStudent }) {
           const lesson = lessonsDaSemana.find((l) => l.turma_id === t.turma_id && l.data === dataISO);
           // Aula excluída explicitamente do calendário → não aparece no painel
           if (lesson && lesson.status === "cancelada") return;
+          if (feriado && !lesson) return;
           aulas.push({
             turma_id: t.turma_id,
             representante: t.representante,
@@ -656,14 +657,14 @@ function PlanejadorSemanalEnxuto({ students, onSelectStudent }) {
                 <div style={{ background: "#FFF", borderRadius: "0 0 10px 10px", padding: "8px", flex: 1, display: "flex", flexDirection: "column", gap: "8px", minHeight: "80px" }}>
                   {feriado && (
                     <div style={{ padding: "10px 8px", textAlign: "center", background: "#FCF0F0", borderRadius: "8px", border: "1px dashed #F7C1C1" }}>
-                      <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#791F1F", textTransform: "uppercase" }}>Feriado</p>
+                      <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#791F1F", textTransform: "uppercase" }}>Recesso</p>
                       <p style={{ margin: "4px 0 0 0", fontSize: "11px", color: "#791F1F" }}>{feriado}</p>
                     </div>
                   )}
                   {!feriado && aulas.length === 0 && (
                     <p style={{ margin: "10px 6px", fontSize: "11px", color: `${palette.purple}66`, fontStyle: "italic" }}>Sem aulas</p>
                   )}
-                  {!feriado && aulas.map((a, j) => {
+                  {aulas.map((a, j) => {
                     const cor = corDoStatus(a.status);
                     return (
                       <button key={j} onClick={() => onSelectStudent(a.representante)}
@@ -1256,6 +1257,55 @@ function DiagnosticoAdmin({ students }) {
 // ─────────────────────────────────────────────
 // GERADOR DE PROPOSTA — componente completo
 // ─────────────────────────────────────────────
+
+function feriadosTML(ano) {
+  const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const a=ano%19,b=Math.floor(ano/100),c=ano%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;
+  const pascoa=new Date(ano,Math.floor(n/31)-1,n%31+1,12), mov=x=>{let p=new Date(pascoa);p.setDate(p.getDate()+x);return iso(p)};
+  return [["01-01","Confraternização Universal"],["04-21","Tiradentes"],["05-01","Dia do Trabalho"],["09-07","Independência do Brasil"],["10-12","Nossa Senhora Aparecida"],["11-02","Finados"],["11-15","Proclamação da República"],["11-20","Consciência Negra"],["12-25","Natal"]].map(([data,motivo])=>({data:ano+"-"+data,motivo,categoria:"nacional",bloqueado:true})).concat([{data:mov(-2),motivo:"Paixão de Cristo",categoria:"nacional",bloqueado:true},...[[mov(-48),"Carnaval"],[mov(-47),"Carnaval"],[mov(-46),"Quarta-feira de Cinzas"],[mov(60),"Corpus Christi"],[ano+"-10-28","Dia do Servidor Público"],[ano+"-12-24","Véspera de Natal"],[ano+"-12-31","Véspera de Ano Novo"]].map(([data,motivo])=>({data,motivo,categoria:"facultativo",bloqueado:false}))]);
+}
+async function prepararAnoTML(ano) {
+  if(ano<2027||ano>2200)return;
+  const {data,error}=await supabase.from("calendario_tml_admin").select("data").gte("data",ano+"-01-01").lte("data",ano+"-12-31");
+  if(error)throw error;
+  const existentes=new Set((data||[]).map(r=>r.data));
+  for(const r of feriadosTML(ano).filter(r=>!existentes.has(r.data))){
+    const {error}=await supabase.rpc("salvar_calendario_tml",{p_inicio:r.data,p_fim:r.data,p_categoria:r.categoria,p_motivo:r.motivo,p_bloqueado:r.bloqueado,p_somente_novos:true});
+    if(error)throw error;
+  }
+}
+function CalendarioGeralTML({onChange}) {
+  const {useState,useEffect}=React,h=React.createElement;
+  const [ano,setAno]=useState(new Date().getFullYear()),[mes,setMes]=useState(new Date().getMonth()),[modo,setModo]=useState("anual"),[reg,setReg]=useState({}),[busy,setBusy]=useState(true),[erro,setErro]=useState(""),[form,setForm]=useState(null),[aviso,setAviso]=useState(null),[tick,setTick]=useState(0);
+  const cats={nacional:["Feriado nacional","#FADDDD","#A13239"],facultativo:["Ponto facultativo","#FFE5C5","#9A4D13"],local:["Feriado local","#E8DFFF","#5D3897"],recesso:["Recesso TML","#D9F0E6","#04392F"],pessoal:["Bloqueio pessoal","#DDEBFC","#23518A"]};
+  const names=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+  const iso=(y,m,d)=>y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0"),br=k=>k.split("-").reverse().join("/");
+  const load=async()=>{await prepararAnoTML(ano);const {data,error}=await supabase.from("calendario_tml_admin").select("*").gte("data",ano+"-01-01").lte("data",ano+"-12-31").order("data");if(error)throw error;return Object.fromEntries((data||[]).map(r=>[r.data,r]))};
+  useEffect(()=>{let ativo=true;setBusy(true);setErro("");load().then(r=>{if(ativo){setReg(r);setBusy(false);if(onChange)onChange()}}).catch(e=>{if(ativo){setErro("Não foi possível carregar o calendário: "+e.message);setBusy(false)}});return()=>{ativo=false}},[ano,tick]);
+  const abrir=(k)=>{let r=reg[k]||(ano>=2027?feriadosTML(ano).find(x=>x.data===k):null);setAviso(null);setForm({inicio:k,fim:k,categoria:r?.categoria||"recesso",motivo:r?.motivo||"",bloqueado:r?r.bloqueado:true})};
+  const salvar=async(confirmado=false)=>{if(!form||!form.inicio||!form.fim||form.fim<form.inicio||form.inicio.slice(0,4)!==String(ano)||form.fim.slice(0,4)!==String(ano)){setErro("Escolha um intervalo válido dentro do ano selecionado.");return}setBusy(true);setErro("");try{
+    if(form.bloqueado&&!confirmado){const {count,error}=await supabase.from("lessons").select("id",{count:"exact",head:true}).gte("data",form.inicio).lte("data",form.fim).neq("status","cancelada");if(error)throw error;setAviso(count||0);return}
+    const {error}=await supabase.rpc("salvar_calendario_tml",{p_inicio:form.inicio,p_fim:form.fim,p_categoria:form.categoria,p_motivo:form.motivo||cats[form.categoria][0],p_bloqueado:form.bloqueado,p_somente_novos:false});if(error)throw error;
+    setForm(null);setAviso(null);setTick(t=>t+1);
+  }catch(e){setErro(e.message)}finally{setBusy(false)}};
+  const el=(t,p,...c)=>h(t,p,...c),div=(cl,...c)=>el("div",{className:cl},...c),btn=(s,fn,cls="",disabled=false)=>el("button",{type:"button",onClick:fn,className:cls,disabled},s);
+  const css=".tmlcal{color:#1D1050;font-size:14px;container-type:inline-size}.tmlcal h2{font-size:22px}.tmlcal h3{font-size:15px}.tmlcal p{margin:6px 0}.tmlcal button,.tmlcal select,.tmlcal input{font:inherit;color:#1D1050;border:1px solid #e1ddea;background:white;border-radius:8px;padding:8px}.tmlcal button{cursor:pointer;font-size:12px;font-weight:600}.tmlcal button:disabled{opacity:.5}.tmlcal .active,.tmlcal .primary{background:#04392F;color:white;border-color:#04392F}.tmlcal .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.tmlcal .year{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.tmlcal .month{background:white;border:1px solid #e8e6ef;border-radius:12px;padding:12px}.tmlcal .monthhead{display:flex;justify-content:space-between;align-items:center;background:#FAEAD3;border-radius:7px;padding:7px 9px;margin-bottom:8px}.tmlcal .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}.tmlcal .days button{aspect-ratio:1;padding:0;min-width:0;border:0;font-size:12px}.tmlcal .days b{font-size:10px;color:#686775}.tmlcal .row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #e8e6ef}.tmlcal .overlay{position:fixed;inset:0;background:#1d105077;display:flex;align-items:center;justify-content:center;z-index:9999;padding:12px}.tmlcal .popup{background:white;border-radius:14px;max-width:500px;width:100%;max-height:90vh;overflow:auto;padding:20px}.tmlcal label{font-size:12px;font-weight:600;display:block;margin-top:10px}.tmlcal input,.tmlcal select{max-width:100%}.tmlcal .popup input:not([type=checkbox]),.tmlcal .popup select{width:100%}.tmlcal .legend{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;margin:10px 0}.tmlcal .legend span{padding:4px 7px;border-radius:6px}.tmlcal .error{color:#A13239}.tmlcal .notice{background:#FAEAD3;padding:10px;border-radius:8px;font-size:12px}@container(max-width:730px){.tmlcal .year{grid-template-columns:repeat(2,minmax(0,1fr))}}@container(max-width:450px){.tmlcal .year{grid-template-columns:1fr}}";
+  const renderMonth=m=>{let cells=["D","S","T","Q","Q","S","S"].map((s,i)=>el("b",{key:"h"+i},s));for(let j=0;j<new Date(ano,m,1).getDay();j++)cells.push(el("span",{key:"e"+j}));for(let d=1;d<=new Date(ano,m+1,0).getDate();d++){let k=iso(ano,m,d),r=reg[k]||(ano>=2027?feriadosTML(ano).find(x=>x.data===k):null),cat=r&&cats[r.categoria],blocked=r&&r.bloqueado;cells.push(el("button",{key:k,type:"button",onClick:()=>abrir(k),disabled:busy,title:br(k)+(r?" • "+r.motivo+(blocked?" • sem aula":" • aula permitida"):""),style:{background:cat?blocked?cat[1]:"#fff":"#F7F7FB",color:cat?cat[2]:"#1D1050",border:cat&&!blocked?"1px dashed "+cat[2]:"none",fontWeight:cat?700:400}},d))}return el("section",{className:"month",key:m},div("monthhead",el("h3",null,names[m]),modo==="anual"&&btn("Abrir",()=>{setMes(m);setModo("mensal")})),div("days",...cells))};
+  const registros=Object.values(reg).sort((a,b)=>a.data.localeCompare(b.data));
+  const lista=registros.map(r=>el("div",{className:"row",key:r.data},div("",el("strong",null,br(r.data)+" • "+(r.motivo||cats[r.categoria][0])),el("p",{style:{fontSize:11,color:cats[r.categoria][2]}},cats[r.categoria][0]+" • "+(r.bloqueado?"Sem aula":"Aula permitida"))),btn("Editar",()=>abrir(r.data))));
+  const update=(k,v)=>{setForm(f=>({...f,[k]:v}));setAviso(null)};
+  return div("tmlcal",el("style",null,css),el("h2",null,"Calendário Letivo TML"),el("p",{style:{color:"#686775"}},"Planeje feriados, recessos e bloqueios. O aluno vê apenas “Recesso”."),
+    div("bar",btn("‹",()=>setAno(a=>a-1), "",busy),el("strong",null,ano),btn("›",()=>setAno(a=>a+1),"",busy),btn("Preparar próximo ano",()=>setAno(a=>a+1),"",busy),btn("+ Adicionar bloqueio",()=>abrir(iso(ano,mes,1)),"primary",busy)),
+    div("bar",...["anual","mensal","lista"].map(v=>btn(v[0].toUpperCase()+v.slice(1),()=>setModo(v),modo===v?"active":""))),
+    div("legend",...Object.values(cats).map(([label,bg,color])=>el("span",{key:label,style:{background:bg,color}},label)),el("span",null,"Contorno pontilhado: aula permitida")),
+    erro&&el("p",{className:"error"},erro),busy&&el("p",null,"Atualizando calendário…"),
+    !busy&&modo==="anual"&&div("year",...Array.from({length:12},(_,m)=>renderMonth(m))),
+    !busy&&modo==="mensal"&&div("",div("bar",el("select",{value:mes,onChange:e=>setMes(+e.target.value)},...names.map((n,i)=>el("option",{key:i,value:i},n)))),el("div",{style:{maxWidth:520}},renderMonth(m))),
+    !busy&&modo==="lista"&&div("month",...lista,!lista.length&&el("p",null,"Nenhuma data cadastrada.")),
+    el("p",{className:"notice"},"Bloqueios valem para novas propostas e planejamentos. Aulas já registradas e mensalidades não são alteradas automaticamente."),
+    form&&div("overlay",div("popup",el("h3",null,"Editar data ou período"),el("label",null,"Início"),el("input",{type:"date",value:form.inicio,onChange:e=>{setForm(f=>({...f,inicio:e.target.value,fim:f.fim===f.inicio||f.fim<e.target.value?e.target.value:f.fim}));setAviso(null)}}),el("label",null,"Término"),el("input",{type:"date",value:form.fim,onChange:e=>update("fim",e.target.value)}),el("label",null,"Categoria"),el("select",{value:form.categoria,onChange:e=>update("categoria",e.target.value)},...Object.entries(cats).map(([k,v])=>el("option",{key:k,value:k},v[0]))),el("label",null,"Motivo (somente professora)"),el("input",{value:form.motivo,onChange:e=>update("motivo",e.target.value),placeholder:"Opcional"}),el("label",null,el("input",{type:"checkbox",checked:form.bloqueado,onChange:e=>update("bloqueado",e.target.checked)})," Bloquear aulas neste período"),aviso!==null&&el("p",{className:"notice"},aviso+" aulas já registradas nesse intervalo. Elas serão mantidas; revise também os horários recorrentes. Confirme para bloquear novas aulas."),erro&&el("p",{className:"error"},erro),div("bar",btn("Cancelar",()=>{setForm(null);setAviso(null)}),btn(aviso!==null?"Confirmar bloqueio":"Salvar",()=>salvar(aviso!==null),"primary",busy))))); 
+}
+
 function GeradorProposta({ students }) {
   const {useState,useEffect}=React, h=React.createElement;
   const [nome,setNome]=useState(""), [manual,setManual]=useState(false), [modalidade,setModalidade]=useState("Individual");
@@ -1272,9 +1322,9 @@ function GeradorProposta({ students }) {
   const fimPara=(s,n)=>{if(!s)return "";let d=dt(s);return iso(new Date(d.getFullYear(),d.getMonth()+n,0,12))};
   const fimAnual=inicio?fimPara(inicio,12):"", limite=inicio&&fim?(fim>fimAnual?fim:fimAnual):"";
   useEffect(()=>{
-    if(!inicio||!limite){setFerEstado("idle");return}
+    if(!inicio||!limite||Number(inicio.slice(0,4))<1900||Number(limite.slice(0,4))>2200||Number(limite.slice(0,4))-Number(inicio.slice(0,4))>1){setFerEstado("idle");return}
     let ativo=true;setFerEstado("loading");
-    supabase.from("dias_sem_aula").select("data").gte("data",inicio).lte("data",limite).then(({data,error})=>{
+    Promise.all(Array.from({length:Number(limite.slice(0,4))-Number(inicio.slice(0,4))+1},(_,i)=>prepararAnoTML(Number(inicio.slice(0,4))+i))).then(()=>supabase.from("dias_sem_aula").select("data").gte("data",inicio).lte("data",limite)).then(({data,error})=>{
       if(!ativo)return;if(error){setFerEstado("error");return}
       setFeriados(new Set((data||[]).map(r=>r.data)));setFerEstado("ready");
     }).catch(()=>{if(ativo)setFerEstado("error")});
@@ -1343,7 +1393,7 @@ function GeradorProposta({ students }) {
             if(on||fer)circle(cx,cy-1,3.4,on?green:pink);txt(d,cx,cy,7,on?white:fer?[158,76,76]:muted,on?"bold":"normal",{align:"center"});
           }
         });
-        circle(mg+2,204,2.2,green);txt("Aula programada",mg+7,205,9,muted);circle(mg+57,204,2.2,pink);txt("Feriado / recesso",mg+62,205,9,muted);
+        circle(mg+2,204,2.2,green);txt("Aula programada",mg+7,205,9,muted);circle(mg+57,204,2.2,pink);txt("Recesso",mg+62,205,9,muted);
         if(offset+6>=meses.length){rect(mg,221,iw,38,cream,5);txt("Flexibilidade para você",mg+6,231,15,green,"bold");txt("Caso precise encerrar seu plano antes do término previsto, basta comunicar com 30 dias de antecedência. Após esse período, as mensalidades futuras serão canceladas.",mg+6,240,10,purple,"normal",{maxWidth:iw-12})}
       }
       doc.save("proposta-"+nome.trim().replace(/\s+/g,"-").toLowerCase()+"-"+inicio+".pdf");
@@ -2643,60 +2693,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
           <GeradorProposta students={students} />
         )}
 
-        {abaAdmin === "calendario" && (
-          <div style={{ background: "#FFF", borderRadius: "16px", padding: "20px" }}>
-            <p style={{ marginBottom: "6px", fontSize: "14px", fontWeight: 600, color: palette.purple }}>Dias sem aula</p>
-            <p style={{ marginBottom: "16px", fontSize: "12px", color: `${palette.purple}99` }}>
-              Marque feriados, recessos ou qualquer dia em que você não dará aula. Toda turma nova já pula esses dias automaticamente ao gerar o calendário.
-            </p>
-
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px", maxWidth: "360px" }}>
-              <button onClick={() => {
-                if (mesCalGeral === 0) { setMesCalGeral(11); setAnoCalGeral((a) => a - 1); }
-                else setMesCalGeral((m) => m - 1);
-              }} style={{ border: "none", background: "transparent", cursor: "pointer", color: palette.purple, fontSize: "18px" }}>‹</button>
-              <p style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: palette.purple }}>
-                {["January","February","March","April","May","June","July","August","September","October","November","December"][mesCalGeral]} {anoCalGeral}
-              </p>
-              <button onClick={() => {
-                if (mesCalGeral === 11) { setMesCalGeral(0); setAnoCalGeral((a) => a + 1); }
-                else setMesCalGeral((m) => m + 1);
-              }} style={{ border: "none", background: "transparent", cursor: "pointer", color: palette.purple, fontSize: "18px" }}>›</button>
-            </div>
-
-            {(() => {
-              const diasNoMes = new Date(anoCalGeral, mesCalGeral + 1, 0).getDate();
-              const primeiroDia = new Date(anoCalGeral, mesCalGeral, 1).getDay();
-              const celulas = [];
-              for (let i = 0; i < primeiroDia; i++) celulas.push(null);
-              for (let d = 1; d <= diasNoMes; d++) celulas.push(d);
-              return (
-                <div style={{ maxWidth: "360px" }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "4px", marginBottom: "6px" }}>
-                    {["S","M","T","W","T","F","S"].map((d, i) => (
-                      <div key={i} style={{ textAlign: "center", fontSize: "11px", color: `${palette.purple}99`, fontWeight: 600 }}>{d}</div>
-                    ))}
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: "4px" }}>
-                    {celulas.map((dia, i) => {
-                      if (!dia) return <div key={i} />;
-                      const iso = `${anoCalGeral}-${String(mesCalGeral + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
-                      const bloqueado = diasSemAula[iso];
-                      return (
-                        <button key={i} onClick={() => alternarDiaSemAula(iso, bloqueado)}
-                          title={bloqueado || ""}
-                          style={{ aspectRatio: "1", borderRadius: "8px", border: bloqueado ? "none" : `0.5px solid #EEE`, background: bloqueado ? "#F7C1C1" : "transparent", color: bloqueado ? "#791F1F" : palette.purple, fontSize: "12px", fontWeight: bloqueado ? 600 : 400, cursor: "pointer" }}>
-                          {dia}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
-            <p style={{ marginTop: "14px", fontSize: "11px", color: `${palette.purple}99` }}>Clique num dia pra marcar como sem aula. Clique de novo pra desmarcar.</p>
-          </div>
-        )}
+        {abaAdmin === "calendario" && <CalendarioGeralTML onChange={carregarDiasSemAula} />}
 
         {abaAdmin === "alunos" && (
         <React.Fragment>
@@ -3485,13 +3482,13 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
 
       // Carrega feriados / dias sem aula (globais, marcados por Mari no Calendário Geral do admin)
       // Sobrescreve visualmente qualquer status daquele dia no calendário do aluno
-      const { data: diasSemAulaData, error: diasSemAulaError } = await supabase.from("dias_sem_aula").select("data, motivo");
+      const { data: diasSemAulaData, error: diasSemAulaError } = await supabase.from("dias_sem_aula").select("data");
       if (!ativo) return;
       if (diasSemAulaError) {
         console.error("[StudentDashboard] Erro ao carregar dias_sem_aula — verifique a policy RLS da tabela no Supabase:", diasSemAulaError);
       }
       const diasSemAulaObj = {};
-      (diasSemAulaData || []).forEach((d) => { diasSemAulaObj[d.data] = d.motivo || "Sem aula"; });
+      (diasSemAulaData || []).forEach((d) => { diasSemAulaObj[d.data] = "Recesso"; });
       setDiasSemAula(diasSemAulaObj);
 
       const { data: recordsData } = await supabase
@@ -5672,13 +5669,13 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                   const chave = `${anoAtual}-${mesAtual}-${dia}`;
                   const iso = `${anoAtual}-${String(mesAtual + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
                   const motivoFeriado = diasSemAula[iso];
-                  // Feriado tem prioridade visual sobre qualquer status de aula
-                  if (motivoFeriado) {
+                  // Recesso não oculta aulas explicitamente registradas no calendário.
+                  if (motivoFeriado && (!aulas[chave] || aulas[chave].status === "cancelada")) {
                     return (
                       <div key={i} onClick={() => setFeriadoPopup({ dia, motivo: motivoFeriado })}
                         style={{ aspectRatio: "1", borderRadius: "8px", border: "none", background: "#F7C1C1", color: "#791F1F", fontSize: "11px", fontWeight: 600, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", cursor: "pointer", gap: "1px" }}>
                         <span>{dia}</span>
-                        <span style={{ fontSize: "7px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em", lineHeight: 1 }}>Feriado</span>
+                        <span style={{ fontSize: "7px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em", lineHeight: 1 }}>Recesso</span>
                       </div>
                     );
                   }
@@ -5716,8 +5713,8 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
               {feriadoPopup && (
                 <div style={{ marginTop: "12px", padding: "12px 16px", borderRadius: "10px", background: "#FCF0F0", border: "1px solid #F7C1C1", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
                   <div>
-                    <p style={{ margin: 0, fontSize: "12px", fontWeight: 700, color: "#791F1F", textTransform: "uppercase", letterSpacing: "0.05em" }}>Sem aula — dia {feriadoPopup.dia}</p>
-                    <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "#791F1F" }}>{feriadoPopup.motivo}</p>
+                    <p style={{ margin: 0, fontSize: "12px", fontWeight: 700, color: "#791F1F", textTransform: "uppercase", letterSpacing: "0.05em" }}>Recesso — dia {feriadoPopup.dia}</p>
+                    <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "#791F1F" }}>Não haverá aula neste dia.</p>
                   </div>
                   <button onClick={() => setFeriadoPopup(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "#791F1F", fontSize: "16px", fontWeight: 700, padding: "0 2px", lineHeight: 1 }}>×</button>
                 </div>
@@ -5818,7 +5815,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                 ))}
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                   <div style={{ width: "10px", height: "10px", borderRadius: "3px", background: "#F7C1C1" }} />
-                  <span style={{ fontSize: "11px", color: textSecondary }}>Feriado / recesso</span>
+                  <span style={{ fontSize: "11px", color: textSecondary }}>Recesso</span>
                 </div>
               </div>
             </div>
