@@ -12,11 +12,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="StudentHub">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone@7.28.5/babel.min.js"></script>
-<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
-<script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://unpkg.com/@supabase/supabase-js@2.119.2"></script>
+<script src="https://unpkg.com/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { overflow-x: hidden; max-width: 100%; }
@@ -28,7 +28,37 @@
 @media(max-width:999px){.hub-menu-toggle{display:block}.hub-nav:not(.hub-nav-open){display:none!important}.hub-directory{padding:14px}.hub-row b{flex-basis:100%}.hub-directory select{max-width:100%}}@media(min-width:1000px){.hub-shell{padding-left:210px}.hub-nav{position:fixed;top:0;bottom:0;left:0;width:210px;background:#1d1050!important;z-index:101;flex-flow:column nowrap!important;overflow:auto;border-radius:0!important;padding:24px 12px!important}.hub-nav:before{content:'Teacher Mari Lessons';color:white;font-weight:bold;margin:12px 0 20px}.hub-nav button{text-align:left;color:white!important;background:#372768!important}}
 </style><style>
 .hub-nav-group{width:100%;color:#B4A1FF;font-size:10px;letter-spacing:1px;text-transform:uppercase;padding:18px 12px 4px;font-weight:600}.hub-status{padding:4px 9px;border-radius:20px;font-size:12px;font-weight:600}.hub-status-ativo{background:#e6f5ed;color:#04392F}.hub-status-inativo{background:#fff0d8;color:#90600d}.hub-status-arquivado{background:#efedf2;color:#655b70}.hub-stats{margin:16px 0}.hub-stats button,.hub-stat{flex:1;min-width:125px;padding:15px;background:#f5f1fc;border:1px solid #e5ddef;border-radius:12px;text-align:left}.hub-stats b{display:block;font-size:26px}.hub-alert{margin-bottom:14px;background:#fff2e4!important}.hub-group{padding:12px;border:1px solid #e6def1;border-radius:12px;margin:8px 0}.hub-group summary{cursor:pointer;font-weight:600}.hub-directory [role="alert"]{color:#a52222;padding:12px}.hub-directory [role="status"]{color:#04392F;padding:12px}
-</style></head>
+</style>
+<style id="hub-responsive-review">
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+#root { width:100%; min-width:0; }
+#root input, #root select, #root textarea { min-width:0; max-width:100%; }
+#root img, #root video, #root iframe { max-width:100%; }
+.hub-loading { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; background:#FAEAD3; color:#1D1050; }
+.hub-access-error,.hub-pause-notice { padding:16px; color:#1D1050; background:#FAEAD3; text-align:center; overflow-wrap:anywhere; }
+.hub-header-search,.student-header-info,.student-header-info>div { min-width:0; }
+.hub-row,.hub-group,.hub-directory { overflow-wrap:anywhere; }
+.student-tabs { max-width:100%; overscroll-behavior-x:contain; }
+@media(max-width:767px) {
+  #root input:not([type=checkbox]):not([type=radio]), #root select, #root textarea { font-size:16px!important; }
+  #root :where(div,section,article,form) { min-width:0; }
+  #root :where(p,h1,h2,h3,label,a,button) { overflow-wrap:anywhere; }
+  #root button { max-width:100%; }
+  .hub-practice-grid,.hub-practice-fields { grid-template-columns:minmax(0,1fr)!important; }
+  .hub-admin-content { padding:16px 12px 60px!important; }
+  .hub-header-inner { height:auto!important; min-height:60px; flex-wrap:wrap; padding:12px 0; gap:10px!important; }
+  .hub-header-search { flex:1 0 100%!important; max-width:none!important; order:4; }
+  .hub-cards { grid-template-columns:minmax(0,1fr); }
+  .hub-row select { flex:1 1 100%; width:100%; }
+  .student-portal { padding:12px!important; }
+  .student-header { padding:18px 16px!important; }
+  .student-header-info { width:100%; gap:10px!important; }
+  .student-header-info h1 { font-size:20px!important; }
+  .student-header-info img { height:46px!important; width:auto; max-width:54px!important; }
+  .student-portal iframe { width:100%!important; }
+}
+</style>
+</head>
 <body>
 <div id="root"></div>
 <script type="text/babel">
@@ -69,17 +99,7 @@ const carregarPixConfig = async (forcar = false) => {
 };
 
 // Abre o comprovante (pasta privada) com um link temporário de 10 min
-const abrirComprovante = async (path) => {
-  if (!path) return;
-  const janela = window.open("", "_blank"); // abre antes do await pra não ser bloqueado
-  const { data, error } = await supabase.storage.from("comprovantes").createSignedUrl(path, 600);
-  if (error || !data) {
-    if (janela) janela.close();
-    alert("Não consegui abrir o comprovante: " + (error ? error.message : "arquivo não encontrado"));
-    return;
-  }
-  if (janela) janela.location.href = data.signedUrl; else window.location.href = data.signedUrl;
-};
+
 
 const copiarTexto = async (texto) => {
   try {
@@ -116,14 +136,17 @@ function PortalLogin({ onLogin }) {
       setErro("Preencha e-mail e senha.");
       return;
     }
+    if (carregando) return;
     setCarregando(true);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password: senha });
-    setCarregando(false);
-    if (error) {
-      setErro("E-mail ou senha incorretos.");
-      return;
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha });
+      if (error) { setErro("E-mail ou senha incorretos."); return; }
+      await onLogin(role, data.user);
+    } catch (error) {
+      setErro("Não foi possível entrar. Confira a conexão e tente novamente.");
+    } finally {
+      setCarregando(false);
     }
-    onLogin(role, data.user);
   };
 
   const recuperarSenha = async () => {
@@ -144,7 +167,7 @@ function PortalLogin({ onLogin }) {
         <div style={{ background: palette.purple, padding: "40px 32px 44px", position: "relative", textAlign: "center", overflow: "hidden" }}>
           <div style={{ position: "absolute", top: "-30px", right: "-40px", width: "180px", height: "180px", background: palette.orange, borderRadius: "50%", opacity: 0.22 }} />
           <div style={{ position: "absolute", bottom: "-60px", left: "-40px", width: "160px", height: "160px", background: "#3A2B7A", borderRadius: "50%", opacity: 0.55 }} />
-          <img src={LOGO} alt="Teacher Mari Lessons" style={{ height: "150px", maxWidth: "85%", objectFit: "contain", display: "block", margin: "0 auto 22px", position: "relative", zIndex: 1 }} />
+          <img src={LOGO} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = "data:image/png;base64," + LOGO_PDF_B64; }} alt="Teacher Mari Lessons" style={{ height: "150px", maxWidth: "85%", objectFit: "contain", display: "block", margin: "0 auto 22px", position: "relative", zIndex: 1 }} />
           {modoRecuperar ? (
             <h1 style={{ color: "#FFFFFF", fontSize: "22px", fontWeight: 600, lineHeight: 1.3, position: "relative", zIndex: 1, margin: 0 }}>
               Recuperar senha
@@ -450,280 +473,14 @@ const homeworkLinks = [
   { titulo: "Unit 5B — Present Simple Questions", url: "https://teachermarilessons.com.br/beginner/unit5b" },
 ];
 
-function PlanejadorSemanalEnxuto({ students, onSelectStudent }) {
-  const { useEffect } = React;
-  const DIAS_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-  const DIAS_NOMES = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
-  // Estado: data de referência da semana (o Domingo dessa semana). Muda com ‹ ›
-  const [inicioSemana, setInicioSemana] = useState(() => {
-    const hoje = new Date();
-    const domingo = new Date(hoje);
-    domingo.setDate(hoje.getDate() - hoje.getDay());
-    domingo.setHours(0, 0, 0, 0);
-    return domingo;
-  });
-  const [lessonsDaSemana, setLessonsDaSemana] = useState([]);
-  const [diasSemAula, setDiasSemAula] = useState({});
-  const [ultimoPlanoPorTurma, setUltimoPlanoPorTurma] = useState({}); // { turma_id: "para_proxima_aula do último registro" }
-  const [ultimoConteudoPorTurma, setUltimoConteudoPorTurma] = useState({}); // { turma_id: "conteudo_ensinado do último registro" }
-  const [carregando, setCarregando] = useState(true);
-
-  // Calcula as datas da semana (Dom -> Sáb)
-  const datasSemana = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(inicioSemana);
-    d.setDate(inicioSemana.getDate() + i);
-    return d;
-  });
-  const isoDe = (data) => {
-    const y = data.getFullYear();
-    const m = String(data.getMonth() + 1).padStart(2, "0");
-    const d = String(data.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  };
-  const fimSemana = new Date(inicioSemana);
-  fimSemana.setDate(inicioSemana.getDate() + 6);
-
-  // Agrupa alunos por turma
-  const turmasMap = new Map();
-  students.forEach((s) => {
-    if (!s.turma_id) return;
-    if (!turmasMap.has(s.turma_id)) turmasMap.set(s.turma_id, []);
-    turmasMap.get(s.turma_id).push(s);
-  });
-  const turmas = Array.from(turmasMap.values()).map((alunos) => {
-    const ordenados = [...alunos].sort((a, b) => a.nome.localeCompare(b.nome));
-    return {
-      turma_id: ordenados[0].turma_id,
-      representante: ordenados[0],
-      nomes: ordenados.map((a) => a.nome).join(" + "),
-      nivel: ordenados[0].nivel,
-      unidadeAtual: (ordenados[0].turmas && ordenados[0].turmas.unidade_atual) || null,
-      diasHorarios: (ordenados[0].turmas && ordenados[0].turmas.dias_horarios) || [],
-      dataFim: (ordenados[0].turmas && ordenados[0].turmas.data_fim) || null,
-    };
-  });
-
-  useEffect(() => {
-    async function carregar() {
-      setCarregando(true);
-      const inicio = isoDe(inicioSemana);
-      const fim = isoDe(fimSemana);
-      const turmaIds = turmas.map((t) => t.turma_id);
-      // Puxa lessons da semana + dias sem aula + último "para próxima aula" por turma
-      const [lessonsRes, diasRes, recordsRes] = await Promise.all([
-        supabase.from("lessons").select("*").gte("data", inicio).lte("data", fim),
-        supabase.from("dias_sem_aula").select("*").gte("data", inicio).lte("data", fim),
-        turmaIds.length > 0
-          ? supabase.from("lesson_records").select("turma_id, data, para_proxima_aula, conteudo_ensinado").in("turma_id", turmaIds).order("data", { ascending: false })
-          : Promise.resolve({ data: [] }),
-      ]);
-      setLessonsDaSemana(lessonsRes.data || []);
-      const diasObj = {};
-      (diasRes.data || []).forEach((d) => { diasObj[d.data] = d.motivo || "Sem aula"; });
-      setDiasSemAula(diasObj);
-      // Pega o mais recente "para_proxima_aula" e "conteudo_ensinado" por turma (records vem ordenado por data desc)
-      const ultimoObj = {};
-      const ultimoConteudoObj = {};
-      (recordsRes.data || []).forEach((r) => {
-        if (!ultimoObj[r.turma_id] && r.para_proxima_aula) ultimoObj[r.turma_id] = r.para_proxima_aula;
-        if (!ultimoConteudoObj[r.turma_id] && r.conteudo_ensinado) ultimoConteudoObj[r.turma_id] = r.conteudo_ensinado;
-      });
-      setUltimoPlanoPorTurma(ultimoObj);
-      setUltimoConteudoPorTurma(ultimoConteudoObj);
-      setCarregando(false);
-    }
-    carregar();
-  }, [inicioSemana.getTime(), students.length]);
-
-  const irSemanaAnterior = () => {
-    const nova = new Date(inicioSemana);
-    nova.setDate(inicioSemana.getDate() - 7);
-    setInicioSemana(nova);
-  };
-  const irProximaSemana = () => {
-    const nova = new Date(inicioSemana);
-    nova.setDate(inicioSemana.getDate() + 7);
-    setInicioSemana(nova);
-  };
-  const irEstaSemana = () => {
-    const hoje = new Date();
-    const domingo = new Date(hoje);
-    domingo.setDate(hoje.getDate() - hoje.getDay());
-    domingo.setHours(0, 0, 0, 0);
-    setInicioSemana(domingo);
-  };
-
-  // Movidas: aulas que TINHAM data original nessa semana mas foram remarcadas
-  const movidasSet = new Set(); // "turma_id|dataOriginal"
-  lessonsDaSemana.forEach((l) => {
-    if (l.data_original) movidasSet.add(`${l.turma_id}|${l.data_original}`);
-  });
-
-  // Constrói lista de aulas por dia
-  const aulasPorDia = datasSemana.map((data) => {
-    const dataISO = isoDe(data);
-    const diaSemanaNome = DIAS_NOMES[data.getDay()];
-    const feriado = diasSemAula[dataISO];
-    const aulas = [];
-    {
-      // Aulas regulares (do dias_horarios) que NÃO foram movidas
-      turmas.forEach((t) => {
-        // Turma encerrada — não gera aulas depois da data_fim
-        if (t.dataFim && dataISO > t.dataFim) return;
-        (t.diasHorarios || []).forEach((dh) => {
-          if (dh.dia !== diaSemanaNome) return;
-          if (movidasSet.has(`${t.turma_id}|${dataISO}`)) return;
-          const lesson = lessonsDaSemana.find((l) => l.turma_id === t.turma_id && l.data === dataISO);
-          // Aula excluída explicitamente do calendário → não aparece no painel
-          if (lesson && lesson.status === "cancelada") return;
-          if (feriado && !lesson) return;
-          aulas.push({
-            turma_id: t.turma_id,
-            representante: t.representante,
-            nomes: t.nomes,
-            nivel: t.nivel,
-            unidade: t.unidadeAtual,
-            horario: dh.horario,
-            status: lesson ? lesson.status : "agendada",
-            vindaDe: null,
-          });
-        });
-      });
-      // Aulas que foram REMARCADAS pra esse dia (data_original diferente)
-      lessonsDaSemana.forEach((lesson) => {
-        if (lesson.data !== dataISO || !lesson.data_original || lesson.data_original === dataISO) return;
-        if (lesson.status === "cancelada") return;
-        const alunosTurma = turmasMap.get(lesson.turma_id);
-        if (!alunosTurma) return;
-        const ordenados = [...alunosTurma].sort((a, b) => a.nome.localeCompare(b.nome));
-        const t = turmas.find((x) => x.turma_id === lesson.turma_id);
-        if (!t) return;
-        // Evita duplicar
-        const jaListado = aulas.some((a) => a.turma_id === lesson.turma_id && a.horario === (lesson.horario || ""));
-        if (jaListado) return;
-        const dataOrig = new Date(lesson.data_original + "T00:00:00");
-        aulas.push({
-          turma_id: lesson.turma_id,
-          representante: t.representante,
-          nomes: t.nomes,
-          nivel: t.nivel,
-          unidade: t.unidadeAtual,
-          horario: lesson.horario || "—",
-          status: lesson.status,
-          vindaDe: `${dataOrig.getDate()}/${dataOrig.getMonth() + 1}`,
-        });
-      });
-      aulas.sort((a, b) => (a.horario || "").localeCompare(b.horario || ""));
-    }
-    return { data, dataISO, feriado, aulas };
-  });
-
-  const totalAulas = aulasPorDia.reduce((s, d) => s + d.aulas.length, 0);
-  const rotuloSemana = `${inicioSemana.getDate()}/${inicioSemana.getMonth() + 1} – ${fimSemana.getDate()}/${fimSemana.getMonth() + 1}/${fimSemana.getFullYear()}`;
-  const hojeISO = isoDe(new Date());
-
-  const corDoStatus = (status) => {
-    if (status === "realizada") return { bg: palette.lightGreen, fg: palette.green, label: "✓" };
-    if (status === "aRepor") return { bg: "#FFDDB5", fg: palette.orange, label: "A repor" };
-    if (status === "perdida") return { bg: "#CC2222", fg: "#FFFFFF", label: "Perdida" };
-    if (status === "expirada") return { bg: "#3B1F6E", fg: "#DDD6FE", label: "Expirada" };
-    if (status === "reposicaoAgendada") return { bg: palette.lavender, fg: palette.purple, label: "Repos." };
-    return null; // agendada = sem badge
-  };
-
-  return (
-    <div>
-      <div style={{ background: "#FFF", borderRadius: "16px", padding: "18px 20px", marginBottom: "16px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-          <button onClick={irSemanaAnterior} style={{ border: "none", background: palette.cream, cursor: "pointer", color: palette.purple, fontSize: "18px", padding: "6px 12px", borderRadius: "8px" }}>‹</button>
-          <p style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: palette.purple }}>{rotuloSemana}</p>
-          <button onClick={irProximaSemana} style={{ border: "none", background: palette.cream, cursor: "pointer", color: palette.purple, fontSize: "18px", padding: "6px 12px", borderRadius: "8px" }}>›</button>
-          <button onClick={irEstaSemana} style={{ border: `1px solid ${palette.lavender}55`, background: "#FFF", cursor: "pointer", color: palette.purple, fontSize: "12px", fontWeight: 600, padding: "6px 12px", borderRadius: "8px" }}>Esta semana</button>
-        </div>
-        <p style={{ margin: 0, fontSize: "12px", color: `${palette.purple}99` }}>
-          {totalAulas} {totalAulas === 1 ? "aula" : "aulas"} na semana
-        </p>
-      </div>
-
-      {carregando && <p style={{ fontSize: "13px", color: `${palette.purple}99`, padding: "20px" }}>Carregando semana...</p>}
-
-      {!carregando && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: "10px" }}>
-          {aulasPorDia.map(({ data, dataISO, feriado, aulas }, i) => {
-            const isHoje = dataISO === hojeISO;
-            return (
-              <div key={i} style={{ display: "flex", flexDirection: "column", gap: "8px", minWidth: 0 }}>
-                <div style={{ padding: "8px 12px", borderRadius: "10px 10px 0 0", background: isHoje ? palette.orange : (feriado ? "#F7C1C1" : "#FFF"), color: isHoje ? "#FFF" : (feriado ? "#791F1F" : palette.purple), textAlign: "center" }}>
-                  <p style={{ margin: 0, fontSize: "11px", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-                    {DIAS_LABELS[i]} · {data.getDate()}/{data.getMonth() + 1}
-                  </p>
-                </div>
-                <div style={{ background: "#FFF", borderRadius: "0 0 10px 10px", padding: "8px", flex: 1, display: "flex", flexDirection: "column", gap: "8px", minHeight: "80px" }}>
-                  {feriado && (
-                    <div style={{ padding: "10px 8px", textAlign: "center", background: "#FCF0F0", borderRadius: "8px", border: "1px dashed #F7C1C1" }}>
-                      <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#791F1F", textTransform: "uppercase" }}>Recesso</p>
-                      <p style={{ margin: "4px 0 0 0", fontSize: "11px", color: "#791F1F" }}>{feriado}</p>
-                    </div>
-                  )}
-                  {!feriado && aulas.length === 0 && (
-                    <p style={{ margin: "10px 6px", fontSize: "11px", color: `${palette.purple}66`, fontStyle: "italic" }}>Sem aulas</p>
-                  )}
-                  {aulas.map((a, j) => {
-                    const cor = corDoStatus(a.status);
-                    return (
-                      <button key={j} onClick={() => onSelectStudent(a.representante)}
-                        style={{ padding: "10px", borderRadius: "8px", background: palette.cream, border: "none", cursor: "pointer", textAlign: "left", fontFamily: "'Poppins', sans-serif", display: "block" }}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px", gap: "4px" }}>
-                          <span style={{ fontSize: "10px", fontWeight: 700, padding: "2px 6px", borderRadius: "8px", background: "#FFF", color: palette.purple }}>{a.horario}</span>
-                          {cor && (
-                            <span style={{ fontSize: "9px", fontWeight: 700, padding: "2px 6px", borderRadius: "8px", background: cor.bg, color: cor.fg }}>
-                              {cor.label}
-                            </span>
-                          )}
-                        </div>
-                        <p style={{ margin: 0, fontSize: "12px", fontWeight: 600, color: palette.purple, lineHeight: 1.3, wordBreak: "break-word" }}>{a.nomes}</p>
-                        <p style={{ margin: "2px 0 0 0", fontSize: "10px", color: `${palette.purple}99` }}>
-                          {a.nivel}{a.unidade ? ` · ${a.unidade}` : ""}
-                        </p>
-                        {a.vindaDe && (
-                          <p style={{ margin: "4px 0 0 0", fontSize: "10px", color: palette.orange, fontWeight: 500 }}>🔁 vinda de {a.vindaDe}</p>
-                        )}
-                        {ultimoConteudoPorTurma[a.turma_id] && a.status !== "realizada" && (
-                          <div style={{ marginTop: "6px", paddingTop: "6px", borderTop: `1px dashed ${palette.lavender}88` }}>
-                            <p style={{ margin: 0, fontSize: "9px", fontWeight: 700, color: `${palette.purple}99`, letterSpacing: "0.05em", textTransform: "uppercase" }}>Última aula:</p>
-                            <p style={{ margin: "2px 0 0 0", fontSize: "10px", color: `${palette.purple}bb`, lineHeight: 1.3, wordBreak: "break-word", fontStyle: "italic" }}>
-                              {ultimoConteudoPorTurma[a.turma_id]}
-                            </p>
-                          </div>
-                        )}
-                        {ultimoPlanoPorTurma[a.turma_id] && a.status !== "realizada" && (
-                          <div style={{ marginTop: "6px", paddingTop: "6px", borderTop: `1px dashed ${palette.lavender}88` }}>
-                            <p style={{ margin: 0, fontSize: "9px", fontWeight: 700, color: palette.orange, letterSpacing: "0.05em", textTransform: "uppercase" }}>Plano:</p>
-                            <p style={{ margin: "2px 0 0 0", fontSize: "10px", color: palette.purple, lineHeight: 1.3, wordBreak: "break-word" }}>
-                              {ultimoPlanoPorTurma[a.turma_id]}
-                            </p>
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ---------- CERTIFICADO ADMIN ----------
 function CertificadoAdmin({ students }) {
   const { useState, useEffect, useRef } = React;
   const canvasRef = useRef(null);
   const logoRef = useRef(null);
-  const today = new Date().toISOString().split("T")[0];
+  const today = dataHub();
   const [template, setTemplate] = useState(0);
   const [form, setForm] = useState({ nome: "", nivel: "", data: today, professor: "Teacher Mari" });
   const [manualNome, setManualNome] = useState("");
@@ -959,8 +716,8 @@ function CertificadoAdmin({ students }) {
 function DiagnosticoAdmin({ students }) {
   const { useEffect, useState: useLocalState } = React;
   const hoje = new Date();
-  const hojeISO = hoje.toISOString().split("T")[0];
-  const ontemISO = new Date(hoje - 86400000).toISOString().split("T")[0];
+  const hojeISO = dataHub(hoje);
+  const ontemISO = dataHub(new Date(hoje - 86400000));
 
   const [carregando, setCarregando] = useLocalState(true);
   const [aulasSemEntrada, setAulasSemEntrada] = useLocalState([]);
@@ -1503,6 +1260,20 @@ function GeradorProposta({ students }) {
 }
 
 
+const PracticeQuestionEditor = ({q, patchQ, deleteQuestion, saveQuestion, savingId, field, btn, typeLabel}) => {
+    const setOpt=(i,v)=>{const arr=[...(q.options||[])];arr[i]=v;patchQ(q.id,{options:arr});};
+    return <div style={{border:"1px solid #EAE3F4",borderRadius:"12px",padding:"13px",background:"#FFF"}}>
+      <div style={{display:"flex",justifyContent:"space-between",gap:"8px",alignItems:"center",marginBottom:"9px"}}><strong style={{fontSize:"12px",color:palette.purple}}>#{q.position} · {typeLabel[q.question_type]}</strong><button onClick={()=>deleteQuestion(q)} style={{...btn("#FDECEC"),color:"#A22"}}>Excluir</button></div>
+      <textarea value={q.prompt} onChange={e=>patchQ(q.id,{prompt:e.target.value})} placeholder="Enunciado" rows="2" style={{...field,resize:"vertical",marginBottom:"8px"}} />
+      {(q.question_type==="multiple_choice"||q.question_type==="choose_correct_sentence") && <div style={{display:"grid",gap:"6px"}}>{(q.options||[]).map((o,i)=><div key={i} style={{display:"flex",gap:"6px"}}><input value={o} onChange={e=>setOpt(i,e.target.value)} placeholder={`Opção ${i+1}`} style={field}/><input type="radio" name={`correct-${q.id}`} checked={q.correct_answer===o && !!o} onChange={()=>patchQ(q.id,{correct_answer:o})} title="Resposta correta"/></div>)}</div>}
+      {q.question_type==="true_false" && <select value={q.correct_answer||"True"} onChange={e=>patchQ(q.id,{correct_answer:e.target.value})} style={field}><option>True</option><option>False</option></select>}
+      {q.question_type==="unscramble" && <div><p style={{fontSize:"10px",color:"#786F8D",margin:"0 0 5px"}}>Digite as palavras já na ordem correta. O aluno receberá embaralhado.</p><input value={(q.options||[]).join(" ")} onChange={e=>{const arr=e.target.value.split(/\s+/).filter(Boolean);patchQ(q.id,{options:arr,correct_answer:arr});}} placeholder="She goes to work at eight" style={field}/></div>}
+      {q.question_type==="match" && <div style={{display:"grid",gap:"6px"}}>{(q.options||[]).map((pair,i)=><div key={i} style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px"}}><input value={pair.left||""} onChange={e=>{const a=q.options.map((p,j)=>j===i?{...p,left:e.target.value}:p);patchQ(q.id,{options:a,correct_answer:a});}} placeholder="Item" style={field}/><input value={pair.right||""} onChange={e=>{const a=q.options.map((p,j)=>j===i?{...p,right:e.target.value}:p);patchQ(q.id,{options:a,correct_answer:a});}} placeholder="Par" style={field}/></div>)}</div>}
+      <input value={q.feedback||""} onChange={e=>patchQ(q.id,{feedback:e.target.value})} placeholder="Feedback se errar (opcional)" style={{...field,marginTop:"8px"}} />
+      <div style={{display:"flex",justifyContent:"flex-end",marginTop:"8px"}}><button onClick={()=>saveQuestion(q)} style={btn(palette.green)}>{savingId===q.id?"Salvando...":"Salvar questão"}</button></div>
+    </div>;
+  };
+
 function PracticeHubAdmin({ students, onSelectStudent }) {
   const { useEffect } = React;
   const [studentId, setStudentId] = useState("");
@@ -1599,32 +1370,20 @@ function PracticeHubAdmin({ students, onSelectStudent }) {
   const typeLabel={multiple_choice:"Multiple Choice",true_false:"True or False",match:"Match",unscramble:"Unscramble",choose_correct_sentence:"Choose the Correct Sentence"};
   const pill = (status) => ({ display:"inline-flex", padding:"4px 9px", borderRadius:"999px", fontSize:"10px", fontWeight:700, background:status==="published"?palette.lightGreen:status==="archived"?"#E7E2F7":palette.cream, color:status==="published"?palette.green:palette.purple });
 
-  const QuestionEditor = ({q}) => {
-    const setOpt=(i,v)=>{const arr=[...(q.options||[])];arr[i]=v;patchQ(q.id,{options:arr});};
-    return <div style={{border:"1px solid #EAE3F4",borderRadius:"12px",padding:"13px",background:"#FFF"}}>
-      <div style={{display:"flex",justifyContent:"space-between",gap:"8px",alignItems:"center",marginBottom:"9px"}}><strong style={{fontSize:"12px",color:palette.purple}}>#{q.position} · {typeLabel[q.question_type]}</strong><button onClick={()=>deleteQuestion(q)} style={{...btn("#FDECEC"),color:"#A22"}}>Excluir</button></div>
-      <textarea value={q.prompt} onChange={e=>patchQ(q.id,{prompt:e.target.value})} placeholder="Enunciado" rows="2" style={{...field,resize:"vertical",marginBottom:"8px"}} />
-      {(q.question_type==="multiple_choice"||q.question_type==="choose_correct_sentence") && <div style={{display:"grid",gap:"6px"}}>{(q.options||[]).map((o,i)=><div key={i} style={{display:"flex",gap:"6px"}}><input value={o} onChange={e=>setOpt(i,e.target.value)} placeholder={`Opção ${i+1}`} style={field}/><input type="radio" name={`correct-${q.id}`} checked={q.correct_answer===o && !!o} onChange={()=>patchQ(q.id,{correct_answer:o})} title="Resposta correta"/></div>)}</div>}
-      {q.question_type==="true_false" && <select value={q.correct_answer||"True"} onChange={e=>patchQ(q.id,{correct_answer:e.target.value})} style={field}><option>True</option><option>False</option></select>}
-      {q.question_type==="unscramble" && <div><p style={{fontSize:"10px",color:"#786F8D",margin:"0 0 5px"}}>Digite as palavras já na ordem correta. O aluno receberá embaralhado.</p><input value={(q.options||[]).join(" ")} onChange={e=>{const arr=e.target.value.split(/\s+/).filter(Boolean);patchQ(q.id,{options:arr,correct_answer:arr});}} placeholder="She goes to work at eight" style={field}/></div>}
-      {q.question_type==="match" && <div style={{display:"grid",gap:"6px"}}>{(q.options||[]).map((pair,i)=><div key={i} style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px"}}><input value={pair.left||""} onChange={e=>{const a=q.options.map((p,j)=>j===i?{...p,left:e.target.value}:p);patchQ(q.id,{options:a,correct_answer:a});}} placeholder="Item" style={field}/><input value={pair.right||""} onChange={e=>{const a=q.options.map((p,j)=>j===i?{...p,right:e.target.value}:p);patchQ(q.id,{options:a,correct_answer:a});}} placeholder="Par" style={field}/></div>)}</div>}
-      <input value={q.feedback||""} onChange={e=>patchQ(q.id,{feedback:e.target.value})} placeholder="Feedback se errar (opcional)" style={{...field,marginTop:"8px"}} />
-      <div style={{display:"flex",justifyContent:"flex-end",marginTop:"8px"}}><button onClick={()=>saveQuestion(q)} style={btn(palette.green)}>{savingId===q.id?"Salvando...":"Salvar questão"}</button></div>
-    </div>;
-  };
+  
 
   return <div style={{display:"flex",flexDirection:"column",gap:"18px"}}>
     <div style={{background:palette.purple,borderRadius:"18px",padding:"22px",color:"#FFF",position:"relative",overflow:"hidden"}}><div style={{position:"absolute",width:"150px",height:"150px",borderRadius:"50%",background:palette.orange,opacity:.18,right:"-45px",top:"-55px"}}/><div style={{position:"relative"}}><p style={{fontSize:"11px",fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",color:palette.lightGreen,margin:"0 0 5px"}}>Teacher Mari Lessons</p><h2 style={{fontSize:"22px",margin:0}}>🎮 Practice Hub</h2><p style={{fontSize:"12px",opacity:.82,margin:"6px 0 0"}}>Crie, edite, publique e acompanhe práticas personalizadas.</p></div></div>
-    <div style={{display:"grid",gridTemplateColumns:"minmax(220px,.8fr) minmax(300px,1.2fr)",gap:"14px"}}>
+    <div className="hub-practice-grid" style={{display:"grid",gridTemplateColumns:"minmax(220px,.8fr) minmax(300px,1.2fr)",gap:"14px"}}>
       <div style={{background:"#FFF",borderRadius:"14px",padding:"16px",border:"1px solid #EEE7DA"}}><label style={{display:"block",fontSize:"11px",fontWeight:700,color:palette.purple,marginBottom:"7px"}}>ALUNO</label><select value={studentId} onChange={e=>setStudentId(e.target.value)} style={field}><option value="">Selecione um aluno</option>{(students||[]).slice().sort((a,b)=>(a.nome||"").localeCompare(b.nome||"")).map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select>{selectedStudent&&<button onClick={()=>onSelectStudent&&onSelectStudent(selectedStudent)} style={{marginTop:"10px",border:"none",background:"transparent",color:palette.orange,fontWeight:700,fontSize:"11px",cursor:"pointer",padding:0}}>Abrir perfil do aluno →</button>}</div>
-      <div style={{background:"#FFF",borderRadius:"14px",padding:"16px",border:"1px solid #EEE7DA"}}><p style={{fontSize:"12px",fontWeight:700,color:palette.purple,margin:"0 0 10px"}}>+ NEW PRACTICE</p><div style={{display:"grid",gridTemplateColumns:"1fr 1fr auto",gap:"8px"}}><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Título da prática" style={field}/><input value={topic} onChange={e=>setTopic(e.target.value)} placeholder="Tópico (opcional)" style={field}/><button onClick={createPractice} disabled={!studentId||!title.trim()||creating} style={btn((!studentId||!title.trim())?"#D8D3E6":palette.orange)}>{creating?"Criando...":"Criar"}</button></div></div>
+      <div style={{background:"#FFF",borderRadius:"14px",padding:"16px",border:"1px solid #EEE7DA"}}><p style={{fontSize:"12px",fontWeight:700,color:palette.purple,margin:"0 0 10px"}}>+ NEW PRACTICE</p><div className="hub-practice-fields" style={{display:"grid",gridTemplateColumns:"1fr 1fr auto",gap:"8px"}}><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Título da prática" style={field}/><input value={topic} onChange={e=>setTopic(e.target.value)} placeholder="Tópico (opcional)" style={field}/><button onClick={createPractice} disabled={!studentId||!title.trim()||creating} style={btn((!studentId||!title.trim())?"#D8D3E6":palette.orange)}>{creating?"Criando...":"Criar"}</button></div></div>
     </div>
     {error&&<div style={{background:"#FDECEC",color:"#9B2C2C",borderRadius:"10px",padding:"10px 12px",fontSize:"12px"}}>{error}</div>}
     {editing ? <div style={{background:"#FBF8F2",borderRadius:"16px",padding:"16px",border:"1px solid #EAE1D3"}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:"10px",alignItems:"center",flexWrap:"wrap",marginBottom:"14px"}}><div><button onClick={()=>setEditing(null)} style={{border:"none",background:"transparent",color:palette.orange,fontWeight:700,cursor:"pointer",padding:0,fontSize:"11px"}}>← Voltar</button><h3 style={{margin:"4px 0 0",color:palette.purple}}>{editing.title}</h3><span style={pill(editing.status)}>{editing.status}</span></div><div style={{display:"flex",gap:"6px",flexWrap:"wrap"}}><button onClick={()=>setPreview(!preview)} style={btn("#6B5AA6")}>{preview?"Fechar preview":"Preview"}</button><button onClick={publish} style={btn(editing.status==="published"?"#8B7D6B":palette.orange)}>{editing.status==="published"?"Voltar para Draft":"Publish"}</button><button onClick={archive} style={btn("#8B7D6B")}>Archive</button></div></div>
       {preview ? <PracticePreview activity={editing} questions={questions.filter(q=>!String(q.id).startsWith("local-"))}/> : <>
         <div style={{display:"flex",gap:"6px",flexWrap:"wrap",marginBottom:"12px"}}>{Object.entries(typeLabel).map(([k,v])=><button key={k} onClick={()=>addQuestion(k)} style={{...btn("#FFF"),color:palette.purple,border:`1px solid ${palette.lavender}`}}>+ {v}</button>)}</div>
-        {qLoading?<p>Carregando...</p>:questions.length===0?<p style={{fontSize:"12px",color:"#786F8D"}}>Adicione a primeira questão usando um dos formatos acima.</p>:<div style={{display:"grid",gap:"10px"}}>{questions.map(q=><QuestionEditor key={q.id} q={q}/>)}</div>}
+        {qLoading?<p>Carregando...</p>:questions.length===0?<p style={{fontSize:"12px",color:"#786F8D"}}>Adicione a primeira questão usando um dos formatos acima.</p>:<div style={{display:"grid",gap:"10px"}}>{questions.map(q=><PracticeQuestionEditor key={q.id} q={q} patchQ={patchQ} deleteQuestion={deleteQuestion} saveQuestion={saveQuestion} savingId={savingId} field={field} btn={btn} typeLabel={typeLabel}/>)}</div>}
       </>}
     </div> : resultsFor ? <div style={{background:"#FFF",borderRadius:"14px",padding:"16px",border:"1px solid #EEE7DA"}}><button onClick={()=>setResultsFor(null)} style={{border:"none",background:"transparent",color:palette.orange,fontWeight:700,cursor:"pointer",padding:0}}>← Voltar</button><h3 style={{color:palette.purple}}>Results · {resultsFor.title}</h3>{results.length===0?<p style={{fontSize:"12px",color:"#786F8D"}}>Ainda não há tentativas concluídas.</p>:<div style={{display:"grid",gap:"8px"}}>{results.map(r=><div key={r.id} style={{display:"flex",justifyContent:"space-between",padding:"10px",background:"#FBF8F2",borderRadius:"9px",fontSize:"12px"}}><span>{new Date(r.started_at).toLocaleString("pt-BR")}</span><strong style={{color:palette.purple}}>{r.score}/{r.total_questions} · {Number(r.percentage||0).toFixed(0)}%</strong></div>)}</div>}</div> :
     <div style={{background:"#FFF",borderRadius:"14px",padding:"16px",border:"1px solid #EEE7DA"}}><div style={{display:"flex",justifyContent:"space-between",marginBottom:"12px"}}><h3 style={{margin:0,color:palette.purple,fontSize:"15px"}}>{selectedStudent?`Practices · ${selectedStudent.nome}`:"Practices"}</h3>{studentId&&<span style={{fontSize:"11px",color:"#786F8D"}}>{activities.length} atividades</span>}</div>{!studentId?<p style={{fontSize:"12px",color:"#786F8D"}}>Selecione um aluno.</p>:loading?<p>Carregando...</p>:activities.length===0?<p style={{fontSize:"12px",color:"#786F8D"}}>Nenhuma prática criada ainda.</p>:<div style={{display:"grid",gap:"8px"}}>{activities.map(a=><div key={a.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"12px",padding:"12px",borderRadius:"11px",background:"#FBF8F2",flexWrap:"wrap"}}><div><div style={{fontSize:"13px",fontWeight:700,color:palette.purple}}>{a.title}</div><div style={{fontSize:"10px",color:"#786F8D"}}>{a.topic||"Sem tópico"} · {formatarDataBR(a.activity_date)}</div></div><div style={{display:"flex",gap:"5px",alignItems:"center",flexWrap:"wrap"}}><span style={pill(a.status)}>{a.status}</span><button onClick={()=>openEditor(a)} style={btn(palette.purple)}>Edit</button><button onClick={()=>showResults(a)} style={btn(palette.green)}>Results</button><button onClick={()=>deleteActivity(a)} style={{...btn("#FDECEC"),color:"#A22"}}>Delete</button></div></div>)}</div>}</div>}
@@ -1724,7 +1483,7 @@ function StudentPracticeHub({ student, dark, lessonRecordId=null, activityDate=n
   return <div style={{maxWidth:"680px",margin:"0 auto"}}>{isPreview&&<div style={{marginBottom:"12px",padding:"9px 12px",borderRadius:"9px",background:dark?"#463A78":"#FFF4E8",border:`1px solid ${palette.orange}55`,color:dark?"#FFF":palette.purple,fontSize:"11px",fontWeight:700}}>ADMIN PREVIEW · Results are not saved.</div>}<button onClick={()=>setCurrent(null)} style={{border:"none",background:"transparent",color:palette.orange,fontWeight:700,cursor:"pointer",padding:0}}>← Back</button><div style={{margin:"14px 0 18px"}}><div style={{display:"flex",justifyContent:"space-between",fontSize:"11px",color:muted,marginBottom:"6px"}}><span>{current.title}</span><span>{idx+1}/{questions.length}</span></div><div style={{height:"7px",background:dark?"#4B3D7E":"#EEE7DA",borderRadius:"9px",overflow:"hidden"}}><div style={{height:"100%",width:`${progress}%`,background:palette.orange}}/></div></div><div style={{background:dark?"#3A2B7A":"#FBF8F2",borderRadius:"16px",padding:"22px"}}><p style={{fontSize:"11px",fontWeight:700,color:palette.orange,margin:"0 0 8px"}}>QUESTION {idx+1}</p><h3 style={{color:text,fontSize:"18px",lineHeight:1.45,margin:"0 0 18px"}}>{q.prompt}</h3>
     {(q.question_type==="multiple_choice"||q.question_type==="choose_correct_sentence"||q.question_type==="true_false")&&<div style={{display:"grid",gap:"8px"}}>{(q.options||[]).map((o,i)=><button key={i} disabled={!!feedback} onClick={()=>chooseOption(o)} style={{padding:"12px",borderRadius:"10px",border:selected===o?`2px solid ${palette.orange}`:"1px solid #DDD3C7",background:selected===o?(dark?"#51428B":"#FFF4EC"):cardBg,color:text,textAlign:"left",fontWeight:600,cursor:feedback?"default":"pointer"}}>{o}</button>)}</div>}
     {q.question_type==="match"&&<div style={{display:"grid",gap:"8px"}}>{(q.options||[]).map((p,i)=><div key={i} style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",alignItems:"center"}}><div style={{padding:"10px",background:cardBg,borderRadius:"8px",color:text,fontWeight:600,fontSize:"12px"}}>{p.left}</div><select disabled={!!feedback} value={matchAnswers[p.left]||""} onChange={e=>chooseMatch(p.left,e.target.value)} style={{padding:"10px",borderRadius:"8px",border:"1px solid #DDD3C7"}}><option value="">Choose...</option>{shuffled((q.options||[]).map(x=>x.right),i).map((r,j)=><option key={j}>{r}</option>)}</select></div>)}</div>}
-    {q.question_type==="unscramble"&&<div><div style={{minHeight:"50px",padding:"9px",border:`1px dashed ${palette.lavender}`,borderRadius:"10px",marginBottom:"10px",display:"flex",gap:"6px",flexWrap:"wrap"}}>{order.map((w,i)=><button key={i} disabled={!!feedback} onClick={()=>setOrder(a=>a.filter((_,j)=>j!==i))} style={{border:"none",borderRadius:"7px",padding:"7px 9px",background:palette.purple,color:"#FFF"}}>{w}</button>)}</div><div style={{display:"flex",gap:"6px",flexWrap:"wrap"}}>{shuffled(q.options,(idx+1)*7919).map((w,i)=>{const used=order.filter(x=>x===w).length, total=(q.options||[]).slice(0,i+1).filter(x=>x===w).length; const disabled=feedback||used>= (q.options||[]).filter(x=>x===w).length;return <button key={i} disabled={disabled} onClick={()=>chooseWord(w)} style={{border:"1px solid #DDD3C7",borderRadius:"7px",padding:"7px 9px",background:cardBg,color:text,opacity:disabled?0.45:1}}>{w}</button>})}</div></div>}
+    {q.question_type==="unscramble"&&<div><div style={{minHeight:"50px",padding:"9px",border:`1px dashed ${palette.lavender}`,borderRadius:"10px",marginBottom:"10px",display:"flex",gap:"6px",flexWrap:"wrap"}}>{order.map((w,i)=><button key={i} disabled={!!feedback} onClick={()=>setOrder(a=>a.filter((_,j)=>j!==i))} style={{border:"none",borderRadius:"7px",padding:"7px 9px",background:palette.purple,color:"#FFF"}}>{w}</button>)}</div><div style={{display:"flex",gap:"6px",flexWrap:"wrap"}}>{shuffled(q.options,(idx+1)*7919).map((w,i)=>{const used=order.filter(x=>x===w).length; const disabled=feedback||used>= (q.options||[]).filter(x=>x===w).length;return <button key={i} disabled={disabled} onClick={()=>chooseWord(w)} style={{border:"1px solid #DDD3C7",borderRadius:"7px",padding:"7px 9px",background:cardBg,color:text,opacity:disabled?0.45:1}}>{w}</button>})}</div></div>}
     {feedback&&<div style={{marginTop:"14px",padding:"12px",borderRadius:"10px",background:feedback==="correct"?"#EAF7D2":"#FDECEC",color:feedback==="correct"?palette.green:"#9B2C2C",fontSize:"12px",fontWeight:600}}>{feedback==="correct"?"Correct! Great job!":(q.feedback||"Not quite. Check the correct form and try to remember it for next time.")}</div>}
     {feedback==="wrong"&&<div style={{display:"flex",justifyContent:"flex-end",marginTop:"12px"}}><button onClick={nextAfterWrong} style={{border:"none",borderRadius:"9px",padding:"10px 16px",background:palette.orange,color:"#FFF",fontWeight:700,cursor:"pointer"}}>NEXT →</button></div>}
   </div></div>;
@@ -1756,10 +1515,44 @@ function pertoDoPrazo(aluno, dias = 30) {
 function normalizarBusca(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 }
-async function lerPaginasHub(tabela, filtrar = consulta => consulta) {
-  const linhas = [];
+async function lerRegistrosHub({ turmaId = null, studentId = null } = {}) {
+  const registros = [];
   for (let inicio = 0; ; inicio += 500) {
-    const { data, error } = await filtrar(supabase.from(tabela).select("*")).order("id").range(inicio, inicio + 499);
+    const { data, error } = await supabase.rpc("portal_registros_aula", { p_turma_id: turmaId, p_student_id: studentId, p_offset: inicio, p_limit: 500 });
+    if (error) throw new Error("Não foi possível carregar o histórico de aulas. " + error.message);
+    registros.push(...(data || []));
+    if (!data || data.length < 500) return registros;
+  }
+}
+async function abrirBoletoHub(url, baixar = false) {
+  const endereco = new URL(url, window.location.href);
+  if (!["https:", "http:"].includes(endereco.protocol)) throw new Error("Link de boleto inválido.");
+  let destino = endereco.href;
+  const inicio = SUPABASE_URL + "/storage/v1/object/";
+  if (url.startsWith(inicio)) {
+    const trecho = url.split("/boletos/")[1];
+    if (!trecho) throw new Error("Link de boleto inválido.");
+    const caminho = decodeURIComponent(trecho.split("?")[0]);
+    const { data, error } = await supabase.storage.from("boletos").createSignedUrl(caminho, 300, baixar ? { download: "boleto.pdf" } : {});
+    if (error || !data?.signedUrl) throw new Error("Não foi possível abrir o boleto. Tente novamente.");
+    destino = data.signedUrl;
+  }
+  const link = document.createElement("a");
+  link.href = destino;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  if (baixar) link.download = "boleto.pdf";
+  link.click();
+}
+
+async function lerPaginasHub(tabela, filtrar = consulta => consulta) {
+  if (tabela === "lesson_records") return lerRegistrosHub();
+  const linhas = [];
+  const chaves = tabela === "homework_status" ? ["lesson_record_id", "student_id"] : ["dias_sem_aula", "calendario_tml_admin"].includes(tabela) ? ["data"] : ["id"];
+  for (let inicio = 0; ; inicio += 500) {
+    let consulta = filtrar(supabase.from(tabela).select("*"));
+    for (const chave of chaves) consulta = consulta.order(chave);
+    const { data, error } = await consulta.range(inicio, inicio + 499);
     if (error) throw new Error("Não foi possível carregar " + tabela + ": " + error.message);
     linhas.push(...(data || []));
     if (!data || data.length < 500) return linhas;
@@ -1771,11 +1564,12 @@ async function historicoHub(aluno) {
   for (const tabela of individual) {
     resultado[tabela] = await lerPaginasHub(tabela, consulta => consulta.eq("student_id", aluno.id));
   }
-  for (const tabela of ["lessons", "lesson_records", "billing"]) {
+  for (const tabela of ["lessons", "billing"]) {
     const individuais = await lerPaginasHub(tabela, consulta => consulta.eq("student_id", aluno.id));
     const turma = aluno.turma_id ? await lerPaginasHub(tabela, consulta => consulta.eq("turma_id", aluno.turma_id)) : [];
     resultado[tabela] = [...new Map([...individuais, ...turma].map(linha => [linha.id, linha])).values()];
   }
+  resultado.lesson_records = await lerRegistrosHub({ turmaId: aluno.turma_id, studentId: aluno.id });
   resultado.turmas = aluno.turma_id ? await lerPaginasHub("turmas", consulta => consulta.eq("id", aluno.turma_id)) : [];
   for (const [tabela, campo, ids] of [
     ["practice_questions", "activity_id", resultado.practice_activities.map(linha => linha.id)],
@@ -1950,6 +1744,28 @@ function DiretorioHub({ students, buscar, abrir, atualizar }) {
   </section>;
 }
 
+const HUB_BACKUP_TABLES = {
+  turmas: "turmas", alunos: "students", aulas: "lessons", registrosHomework: "lesson_records",
+  financeiro: "billing", diasSemAula: "dias_sem_aula", materiais: "materiais", homeworkStatus: "homework_status",
+  practiceActivities: "practice_activities", practiceQuestions: "practice_questions", practiceAttempts: "practice_attempts",
+  practiceAnswers: "practice_answers", flashcardDecks: "flashcard_decks", flashcards: "flashcards",
+  flashcardProgress: "flashcard_progress", calendarioAdmin: "calendario_tml_admin", configPix: "config_pix",
+  historicoMatriculas: "student_enrollment_history"
+};
+async function criarBackupHub(origem) {
+  const backup = { geradoEm: new Date().toISOString(), versao: "2", origem };
+  for (const [chave, tabela] of Object.entries(HUB_BACKUP_TABLES)) backup[chave] = await lerPaginasHub(tabela);
+  return backup;
+}
+function baixarBackupHub(backup) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "backup-studenthub-" + backup.geradoEm.replace(/[:.]/g, "-") + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function AdminPanel({ onLogout, onSelectStudent, session }) {
   const [pixForm, setPixForm] = useState({ chave: "", nome: "MARIANA CRUZ", cidade: "" });
   const [pixSalvo, setPixSalvo] = useState(false);
@@ -2014,16 +1830,16 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
   const students = React.useMemo(()=>todosAlunos.filter(a=>a.enrollment_status==="ativo"),[todosAlunos]);
   const [carregando, setCarregando] = useState(true);
   const [mostrarForm, setMostrarForm] = useState(false);
-  const [diasSemAula, setDiasSemAula] = useState({});
-  const [mesCalGeral, setMesCalGeral] = useState(() => new Date().getMonth());
-  const [anoCalGeral, setAnoCalGeral] = useState(() => new Date().getFullYear());
+  
+  
+  
   const [novaTurma, setNovaTurma] = useState({
     modalidade: "individual",
     frequencia: "1x",
     nivel: "Beginner",
     diasHorarios: [{ dia: "Segunda", horario: "19:00" }],
     alunos: [{ nome: "", email: "", senha: "", telefone: "", aniversario: "" }],
-    dataInicio: new Date().toISOString().slice(0, 10),
+    dataInicio: dataHub(),
     dataFim: "",
     linkAula: "",
   });
@@ -2292,7 +2108,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
     }
   };
 
-  useEffect(() => { carregarAlunos().catch(console.error); carregarDiasSemAula(); carregarAvisos(); carregarMateriaisAdmin(); }, []);
+  useEffect(() => { carregarAlunos().catch(console.error); carregarAvisos(); carregarMateriaisAdmin(); }, []);
 
   // Backup automático semanal — roda silenciosamente ao abrir o painel
   useEffect(() => {
@@ -2304,36 +2120,11 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
 
     const rodarBackupAuto = async () => {
       try {
-        const [turmasRes, studentsRes, lessonsRes, recordsRes, billingRes, diasSemAulaRes] = await Promise.all([
-          supabase.from("turmas").select("*"),
-          supabase.from("students").select("*"),
-          supabase.from("lessons").select("*"),
-          supabase.from("lesson_records").select("*"),
-          supabase.from("billing").select("*"),
-          supabase.from("dias_sem_aula").select("*"),
-        ]);
-        const backup = {
-          geradoEm: new Date().toISOString(),
-          versao: "auto-semanal",
-          turmas: turmasRes.data || [],
-          alunos: studentsRes.data || [],
-          aulas: lessonsRes.data || [],
-          registrosHomework: recordsRes.data || [],
-          financeiro: billingRes.data || [],
-          diasSemAula: diasSemAulaRes.data || [],
-        };
-        const dataStr = new Date().toISOString().slice(0, 10);
-        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `backup-studenthub-${dataStr}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
+        baixarBackupHub(await criarBackupHub("auto-semanal"));
         localStorage.setItem(CHAVE, String(agora));
         setBackupAutoStatus("ok");
         setTimeout(() => setBackupAutoStatus(""), 6000);
-      } catch (e) {
+      } catch (error) {
         setBackupAutoStatus("erro");
         setTimeout(() => setBackupAutoStatus(""), 8000);
       }
@@ -2397,127 +2188,33 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
     setAvisos((prev) => prev.filter((a) => a.id !== lessonId));
   };
 
-  const carregarDiasSemAula = async () => {
-    const { data } = await supabase.from("dias_sem_aula").select("*");
-    const obj = {};
-    (data || []).forEach((d) => { obj[d.data] = d.motivo || "Sem aula"; });
-    setDiasSemAula(obj);
-  };
+  
 
-  const alternarDiaSemAula = async (iso, motivoAtual) => {
-    if (motivoAtual) {
-      await supabase.from("dias_sem_aula").delete().eq("data", iso);
-      setDiasSemAula((prev) => { const copia = { ...prev }; delete copia[iso]; return copia; });
-    } else {
-      const motivo = window.prompt("Motivo (opcional, ex: Feriado, Recesso):", "") || "Sem aula";
-      const { error } = await supabase.from("dias_sem_aula").insert({ data: iso, motivo });
-      if (error) { alert("Erro ao marcar dia sem aula: " + error.message); return; }
-      setDiasSemAula((prev) => ({ ...prev, [iso]: motivo }));
-    }
-  };
+  
 
   const baixarBackupGeral = async () => {
+    if (exportando) return;
     setExportando(true);
-    const [turmasRes, studentsRes, lessonsRes, recordsRes, billingRes, diasSemAulaRes] = await Promise.all([
-      supabase.from("turmas").select("*"),
-      supabase.from("students").select("*"),
-      supabase.from("lessons").select("*"),
-      supabase.from("lesson_records").select("*"),
-      supabase.from("billing").select("*"),
-      supabase.from("dias_sem_aula").select("*"),
-    ]);
-    const agora = new Date();
-    const dataStr = agora.toISOString().slice(0, 10);
-    const horaStr = agora.toTimeString().slice(0, 5).replace(":", "h");
-    const backup = {
-      geradoEm: agora.toISOString(),
-      versao: "manual",
-      turmas: turmasRes.data || [],
-      alunos: studentsRes.data || [],
-      aulas: lessonsRes.data || [],
-      registrosHomework: recordsRes.data || [],
-      financeiro: billingRes.data || [],
-      diasSemAula: diasSemAulaRes.data || [],
-    };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `backup-studenthub-${dataStr}-${horaStr}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setExportando(false);
+    try { baixarBackupHub(await criarBackupHub("manual")); }
+    catch (error) { alert("Não foi possível gerar o backup completo. " + error.message); }
+    finally { setExportando(false); }
   };
 
 
-  const importarBackup = async (file) => {
-    if (!file) return;
+  const importarBackup = async file => {
+    if (!file || importando) return;
     setImportando(true);
     try {
-      const texto = await file.text();
-      const dados = JSON.parse(texto);
-
-      // Validação mínima — o JSON precisa ter pelo menos uma das tabelas esperadas
-      const tabelasEsperadas = ["turmas", "alunos", "aulas", "financeiro"];
-      const temEstrutura = tabelasEsperadas.some((t) => Array.isArray(dados[t]));
-      if (!temEstrutura) {
-        alert("Arquivo inválido. Certifique-se de que é um backup gerado pelo StudentHub.");
-        setImportando(false);
-        return;
-      }
-
-      const confirmar = window.confirm(
-        `⚠️ ATENÇÃO — Importação de backup\n\n` +
-        `Backup gerado em: ${dados.geradoEm ? new Date(dados.geradoEm).toLocaleString("pt-BR") : "data desconhecida"}\n` +
-        `Versão: ${dados.versao || "—"}\n\n` +
-        `Esta operação VAI SOBRESCREVER os dados existentes nas seguintes tabelas:\n` +
-        `• ${(dados.turmas || []).length} turmas\n` +
-        `• ${(dados.alunos || []).length} alunos\n` +
-        `• ${(dados.aulas || []).length} aulas\n` +
-        `• ${(dados.financeiro || []).length} registros financeiros\n\n` +
-        `Tem certeza que deseja continuar?`
-      );
-      if (!confirmar) { setImportando(false); return; }
-
-      const erros = [];
-
-      // Upsert em cada tabela (insere ou atualiza por ID)
-      if (dados.turmas && dados.turmas.length > 0) {
-        const { error } = await supabase.from("turmas").upsert(dados.turmas, { onConflict: "id" });
-        if (error) erros.push(`turmas: ${error.message}`);
-      }
-      if (dados.alunos && dados.alunos.length > 0) {
-        const { error } = await supabase.from("students").upsert(dados.alunos, { onConflict: "id" });
-        if (error) erros.push(`alunos: ${error.message}`);
-      }
-      if (dados.aulas && dados.aulas.length > 0) {
-        const { error } = await supabase.from("lessons").upsert(dados.aulas, { onConflict: "id" });
-        if (error) erros.push(`aulas: ${error.message}`);
-      }
-      if (dados.registrosHomework && dados.registrosHomework.length > 0) {
-        const { error } = await supabase.from("lesson_records").upsert(dados.registrosHomework, { onConflict: "id" });
-        if (error) erros.push(`homework: ${error.message}`);
-      }
-      if (dados.financeiro && dados.financeiro.length > 0) {
-        const { error } = await supabase.from("billing").upsert(dados.financeiro, { onConflict: "id" });
-        if (error) erros.push(`financeiro: ${error.message}`);
-      }
-      if (dados.diasSemAula && dados.diasSemAula.length > 0) {
-        const { error } = await supabase.from("dias_sem_aula").upsert(dados.diasSemAula, { onConflict: "id" });
-        if (error) erros.push(`dias sem aula: ${error.message}`);
-      }
-
-      if (erros.length > 0) {
-        alert(`Importação concluída com erros:\n\n${erros.join("\n")}\n\nOs demais dados foram importados normalmente.`);
-      } else {
-        alert("✅ Backup importado com sucesso! A página será recarregada.");
-        window.location.reload();
-      }
-    } catch (e) {
-      alert("Erro ao ler o arquivo. Verifique se é um JSON válido.\n\n" + e.message);
-    }
-    setImportando(false);
-    setModalImportarAberto(false);
+      const dados = JSON.parse(await file.text());
+      if (!dados || typeof dados !== "object" || !Object.keys(HUB_BACKUP_TABLES).some(chave => Array.isArray(dados[chave]))) throw new Error("Arquivo de backup inválido.");
+      const resumo = Object.entries(HUB_BACKUP_TABLES).filter(([chave]) => Array.isArray(dados[chave])).map(([chave]) => dados[chave].length + " registros em " + chave).join("\n");
+      if (!confirm("Restaurar este backup? Os registros correspondentes serão atualizados.\n\n" + resumo)) return;
+      const { error } = await supabase.rpc("restore_studenthub_backup", { p_backup: dados });
+      if (error) throw new Error("A restauração foi cancelada integralmente. " + error.message);
+      alert("Backup restaurado com sucesso.");
+      window.location.reload();
+    } catch (error) { alert(error.message || "Não foi possível restaurar o backup."); }
+    finally { setImportando(false); setModalImportarAberto(false); }
   };
 
   const cadastrarTurma = async () => {
@@ -2567,25 +2264,6 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
       return;
     }
 
-    // Se definiu data de término, aplica na turma recém criada e apaga aulas fora do período
-    if (novaTurma.dataFim) {
-      try {
-        // Busca a turma recém criada: mesma data_inicio, criada agora
-        const { data: turmasRecentes } = await supabase.from("turmas")
-          .select("id")
-          .eq("data_inicio", novaTurma.dataInicio)
-          .order("created_at", { ascending: false })
-          .limit(1);
-        if (turmasRecentes && turmasRecentes.length > 0) {
-          const turmaId = turmasRecentes[0].id;
-          await supabase.from("turmas").update({ data_fim: novaTurma.dataFim }).eq("id", turmaId);
-          await supabase.from("lessons").delete().eq("turma_id", turmaId).gt("data", novaTurma.dataFim);
-          await supabase.from("lesson_records").delete().eq("turma_id", turmaId).gt("data", novaTurma.dataFim);
-        }
-      } catch (e) {
-        console.warn("Falha ao aplicar data_fim:", e);
-      }
-    }
     const linksWhatsapp = novaTurma.alunos
       .filter((a) => a.telefone)
       .map((a) => {
@@ -2598,7 +2276,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
       modalidade: "individual", frequencia: "1x", nivel: "Beginner",
       diasHorarios: [{ dia: "Segunda", horario: "19:00" }],
       alunos: [{ nome: "", email: "", senha: "", telefone: "", aniversario: "" }],
-      dataInicio: new Date().toISOString().slice(0, 10),
+      dataInicio: dataHub(),
       dataFim: "",
       linkAula: "",
     });
@@ -2606,42 +2284,19 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
   };
 
   // Cores por nível
-  const corPorNivel = {
-    "Beginner": { bg: "#EEF6FF", text: "#1E5FAD", border: "#BFDBFE" },
-    "Elementary": { bg: "#F0FDF4", text: "#166534", border: "#BBF7D0" },
-    "Pre-Intermediate": { bg: "#FDF4FF", text: "#7E22CE", border: "#E9D5FF" },
-    "Private Advanced Practice": { bg: "#FFF7ED", text: "#9A3412", border: "#FED7AA" },
-  };
+  
 
   // Alertas por turma_id
-  const alertasPorTurma = React.useMemo(() => {
-    const m = {};
-    cobrancasAbertoLista.forEach((c) => {
-      if (c.representante && c.representante.turma_id) {
-        const tid = c.representante.turma_id;
-        m[tid] = [...(m[tid] || []), "cobranca"];
-      }
-    });
-    reposicoesPendentesLista.forEach((r) => {
-      if (r.representante && r.representante.turma_id) {
-        const tid = r.representante.turma_id;
-        m[tid] = [...(m[tid] || []), "reposicao"];
-      }
-    });
-    pagamentosAConfirmar.forEach((p) => {
-      m[p.turma_id] = [...(m[p.turma_id] || []), "confirmar"];
-    });
-    return m;
-  }, [cobrancasAbertoLista, reposicoesPendentesLista, pagamentosAConfirmar]);
+  
 
   return (
     <div className="hub-shell" style={{ minHeight: "100vh", width: "100%", background: palette.cream }}>
       {/* ── HEADER HORIZONTAL ── */}
       <div style={{ background: palette.purple, padding: "0 24px", position: "sticky", top: 0, zIndex: 100, boxShadow: "0 2px 12px rgba(29,16,80,0.18)" }}>
-        <div style={{ maxWidth: "1100px", margin: "0 auto", display: "flex", alignItems: "center", gap: "14px", height: "60px" }}>
+        <div className="hub-header-inner" style={{ maxWidth: "1100px", margin: "0 auto", display: "flex", alignItems: "center", gap: "14px", height: "60px" }}>
           <img src={LOGO} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = "data:image/png;base64," + LOGO_PDF_B64; }} alt="Teacher Mari" style={{ height: "32px", objectFit: "contain", flexShrink: 0 }} />
           {abaAdmin === "alunos" && (
-            <div style={{ position: "relative", flex: 1, maxWidth: "300px" }}>
+            <div className="hub-header-search" style={{ position: "relative", flex: 1, maxWidth: "300px" }}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
                 style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
                 <circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -2664,7 +2319,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
       </div>
 
       {/* Conteúdo principal */}
-      <div style={{ padding: "24px 24px 80px" }}>
+      <div className="hub-admin-content" style={{ padding: "24px 24px 80px" }}>
       <div style={{ maxWidth: "1100px", margin: "0 auto" }}>
 
         {avisos.length > 0 && (
@@ -2931,7 +2586,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
             {backupAutoStatus === "ok" && (
               <div style={{ background: palette.lightGreen, borderRadius: "10px", padding: "10px 16px", marginBottom: "16px", display: "flex", alignItems: "center", gap: "10px" }}>
                 <span style={{ fontSize: "16px" }}>✅</span>
-                <p style={{ margin: 0, fontSize: "12px", fontWeight: 600, color: palette.green }}>Backup semanal automático gerado e salvo no seu dispositivo.</p>
+                <p style={{ margin: 0, fontSize: "12px", fontWeight: 600, color: palette.green }}>Backup semanal gerado. Confira o arquivo na pasta de downloads.</p>
               </div>
             )}
             {backupAutoStatus === "erro" && (
@@ -2945,7 +2600,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
                 style={{ flex: "1 1 200px", background: "#FFF", borderRadius: "16px", padding: "24px 20px", border: `1.5px solid ${palette.lavender}55`, cursor: exportando ? "default" : "pointer", textAlign: "left", fontFamily: "\'Poppins\', sans-serif", opacity: exportando ? 0.7 : 1, boxShadow: "0 2px 8px rgba(29,16,80,0.06)" }}>
                 <p style={{ fontSize: "28px", margin: "0 0 8px" }}>💾</p>
                 <p style={{ fontSize: "14px", fontWeight: 700, color: palette.purple, margin: "0 0 4px" }}>{exportando ? "Gerando..." : "Backup"}</p>
-                <p style={{ fontSize: "12px", color: palette.purple + "66", margin: "0 0 8px" }}>Exportar JSON completo</p>
+                <p style={{ fontSize: "12px", color: palette.purple + "66", margin: "0 0 8px" }}>Exportar dados completos e referências dos anexos</p>
                 {(() => {
                   const ultimo = localStorage.getItem("studenthub_ultimo_backup_auto");
                   if (!ultimo) return <p style={{ fontSize: "11px", color: "#E24B4A", margin: 0, fontWeight: 600 }}>Nenhum backup automático ainda</p>;
@@ -3004,9 +2659,10 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
           <GeradorProposta students={todosAlunos} />
         )}
 
-        {abaAdmin === "calendario" && <CalendarioGeralTML onChange={carregarDiasSemAula} />}
+        {abaAdmin === "calendario" && <CalendarioGeralTML />}
 
         {erroCargaAlunos && <p role="alert" style={{background:"#fff",padding:16,color:"#A52222"}}>{erroCargaAlunos}</p>}
+        {carregando && <p role="status">Carregando alunos...</p>}
         {abaAdmin === "alunos" && <DiretorioHub students={todosAlunos} buscar={buscaTurma} abrir={onSelectStudent} atualizar={carregarAlunos} />}
         {(abaAdmin === "alunos" || abaAdmin === "visao") && (
         <React.Fragment>
@@ -3274,7 +2930,7 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 {reposicoesPendentesLista.map((r) => {
-                  const hojeISO = new Date().toISOString().slice(0, 10);
+                  const hojeISO = dataHub();
                   const prazoExpirado = r.prazo_reposicao && r.prazo_reposicao < hojeISO;
                   return (
                     <button key={r.rowId} onClick={() => { setModalAberto(null); if (r.representante) onSelectStudent(r.representante); }}
@@ -3308,20 +2964,24 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
 // Converte URLs comuns pra versão que aceita embed (Wordwall e YouTube bloqueiam iframe nas URLs regulares).
 // Também aceita código iframe colado inteiro (ex: '<iframe src="..." ...>') e extrai o src.
 function normalizarUrlEmbed(url) {
-  if (!url) return url;
-  const original = url.trim();
-  // Se colou código iframe inteiro, pega só o src
-  const iframeSrc = original.match(/<iframe[^>]*\ssrc=["']([^"']+)["']/i);
-  if (iframeSrc) return iframeSrc[1];
-  // Se já é URL de embed do Wordwall (com ou sem params), usa direto
-  if (/wordwall\.net\/embed\//.test(original)) return original;
-  // URL regular do Wordwall: /resource/ ou /play/ com ID (pode ter letras + números)
-  const wordwall = original.match(/wordwall\.net\/(?:resource|play)\/([A-Za-z0-9]+)/);
-  if (wordwall) return `https://wordwall.net/embed/${wordwall[1]}`;
-  // YouTube
-  const youtubeWatch = original.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/);
-  if (youtubeWatch) return `https://www.youtube.com/embed/${youtubeWatch[1]}`;
-  return original;
+  if (typeof url !== "string" || !url.trim()) return "";
+  const texto = url.trim();
+  const iframe = texto.match(/<iframe[^>]*\ssrc=["']([^"']+)["']/i);
+  if (texto.startsWith("<") && !iframe) return "";
+  let candidato = (iframe ? iframe[1] : texto).replace(/&amp;/g, "&");
+  if (/^(?:www\.)?[\w.-]+\.[a-z]{2,}(?:\/|$)/i.test(candidato)) candidato = "https://" + candidato;
+  let parsed;
+  try { parsed = new URL(candidato, window.location.href); } catch { return ""; }
+  if (!["https:", "http:"].includes(parsed.protocol)) return "";
+  if (parsed.hostname === "wordwall.net" || parsed.hostname === "www.wordwall.net") {
+    const recurso = parsed.pathname.match(/^\/(?:resource|play)\/([A-Za-z0-9]+)/);
+    if (recurso) return "https://wordwall.net/embed/" + recurso[1];
+  }
+  if (["youtube.com", "www.youtube.com", "youtu.be", "www.youtu.be"].includes(parsed.hostname)) {
+    const video = parsed.hostname.endsWith("youtu.be") ? parsed.pathname.slice(1).split("/")[0] : parsed.searchParams.get("v");
+    if (video && /^[\w-]+$/.test(video)) return "https://www.youtube.com/embed/" + video;
+  }
+  return parsed.href;
 }
 
 function SemanasTabView({ semanas, dark, palette }) {
@@ -3449,13 +3109,14 @@ function IframeAltoAutomatico({ src, title, alturaMinima, alturaPadrao, alturaMa
     };
   }, []);
 
+  if (!embedSrc) return <p role="alert">O link deste material é inválido. Fale com a Teacher Mari.</p>;
   return (
     <div style={{ marginBottom: "20px" }}>
       <iframe ref={iframeRef} src={embedSrc} title={title} scrolling="auto" onLoad={onLoadHandler}
         allow="fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-write"
         allowFullScreen
         style={{ width: "100%", height: `${altura}px`, border: "none", borderRadius: "12px", background: "#FFF", display: "block" }} />
-      <a href={src} target="_blank" rel="noopener noreferrer"
+      <a href={embedSrc} target="_blank" rel="noopener noreferrer"
         style={{ display: "inline-block", marginTop: "6px", fontSize: "11px", color: palette.purple, textDecoration: "underline", fontWeight: 500 }}>
         Se não carregar aqui, abra em nova aba →
       </a>
@@ -3497,6 +3158,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   const [feriadoPopup, setFeriadoPopup] = useState(null); // { dia, motivo }
   const [rascunho, setRascunho] = useState({ status: "realizada" });
   const [carregandoDados, setCarregandoDados] = useState(true);
+  const [erroCargaPortal, setErroCargaPortal] = useState("");
   const [loadKey, setLoadKey] = useState(0);
   const [fraseDoDia] = useState(fraseMotivacionalAleatoria);
   const [turma, setTurma] = useState(null);
@@ -3551,14 +3213,14 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
 
     // Apaga aulas fora do período novo (incluindo os registros pedagógicos correspondentes)
     if (novaDataFim) {
-      await supabase.from("lessons").delete().eq("turma_id", turmaId).gt("data", novaDataFim);
-      await supabase.from("lesson_records").delete().eq("turma_id", turmaId).gt("data", novaDataFim);
+      await supabase.from("lessons").delete().eq("turma_id", turmaId).eq("status", "agendada").gt("data", novaDataFim);
+      // Os registros pedagógicos são preservados ao alterar o período da turma.
     }
 
     // Cleanup: se mudou os dias/horários da turma, limpa lessons futuras que ficaram obsoletas
     const diasMudaram = JSON.stringify(turma.dias_horarios) !== JSON.stringify(rascunhoTurma.dias_horarios);
     if (diasMudaram) {
-      const hojeISO = new Date().toISOString().slice(0, 10);
+      const hojeISO = dataHub();
       const DIAS_MAP = { "Domingo": 0, "Segunda": 1, "Terça": 2, "Quarta": 3, "Quinta": 4, "Sexta": 5, "Sábado": 6 };
       const novosDias = new Set((rascunhoTurma.dias_horarios || []).map((dh) => DIAS_MAP[dh.dia]));
 
@@ -3691,29 +3353,38 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
     if (isPrimeiraCargaOuTrocaDeTurma) setCarregandoDados(true);
 
     async function carregarDados() {
-      const { data: turmaData } = await supabase.from("turmas").select("*").eq("id", turmaId).single();
+      setErroCargaPortal("");
+      const { data: turmaData, error: erroTurma } = await supabase.from("turmas").select("*").eq("id", turmaId).single();
       if (!ativo) return;
+      if (erroTurma) throw erroTurma;
       setTurma(turmaData || null);
 
-      const { data: materiaisData } = await supabase.from("materiais").select("*").order("created_at", { ascending: false });
+      const { data: materiaisData, error: erroMateriais } = await supabase.from("materiais").select("*").order("created_at", { ascending: false });
+      if (erroMateriais) throw erroMateriais;
       if (!ativo) return;
       setMateriais(materiaisData || []);
 
       // Só puxa os campos que a UI usa (nome + id) — evita vazar telefone/email/nascimento pra colegas de dupla/grupo via console F12
-      const camposColegas = role === "admin" ? "*" : "id, nome, turma_id, nivel";
-      const { data: colegasData } = await supabase.from("students").select(camposColegas).eq("turma_id", turmaId);
+      const { data: colegasData, error: erroColegas } = role === "admin"
+        ? await supabase.from("students").select("*").eq("turma_id", turmaId)
+        : await supabase.rpc("portal_colegas");
+      if (erroColegas) throw erroColegas;
       if (!ativo) return;
       setColegas((colegasData || []).filter((c) => c.id !== studentId));
 
-      const { data: lessonsData } = await supabase
-        .from("lessons").select("*").eq("turma_id", turmaId);
+      const { data: lessonsData, error: erroAulas } = await supabase
+        .from("lessons").select("*").or(`turma_id.eq.${turmaId},student_id.eq.${studentId}`);
+      if (erroAulas) throw erroAulas;
       if (!ativo) return;
-      const hojeISO = new Date().toISOString().slice(0, 10);
+      const hojeISO = dataHub();
       const expiradas = (lessonsData || []).filter((l) => l.status === "aRepor" && l.prazo_reposicao && l.prazo_reposicao < hojeISO);
       if (expiradas.length > 0) {
-        await supabase.from("lessons").update({ status: "expirada" }).in("id", expiradas.map((l) => l.id));
+        if (role === "admin") {
+          const { error } = await supabase.from("lessons").update({ status: "expirada" }).in("id", expiradas.map(l => l.id));
+          if (error) console.error("Não foi possível atualizar as reposições vencidas.", error);
+        }
         if (!ativo) return;
-        expiradas.forEach((l) => { l.status = "expirada"; });
+        expiradas.forEach(l => { l.status = "expirada"; });
       }
       const aulasObj = {};
       (lessonsData || []).forEach((l) => {
@@ -3733,8 +3404,8 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
       (diasSemAulaData || []).forEach((d) => { diasSemAulaObj[d.data] = "Recesso"; });
       setDiasSemAula(diasSemAulaObj);
 
-      const { data: recordsData } = await supabase
-        .from("lesson_records").select("*").eq("turma_id", turmaId).order("data", { ascending: false });
+      const recordsData = await lerRegistrosHub({ turmaId, studentId });
+      recordsData.sort((a, b) => b.data.localeCompare(a.data));
       if (!ativo) return;
       setAulasRegistradas((recordsData || []).map((r) => ({
         data: r.data, assunto: r.assunto, unidade: r.unidade, cronogramaUrl: r.cronograma_url,
@@ -3742,14 +3413,16 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
         embeds: r.embeds || [], presencas: r.presencas || {}, homework: r.homework || "", materiaisAula: r.materiais_aula || [], conteudoEnsinado: r.conteudo_ensinado || "", paraProximaAula: r.para_proxima_aula || "", rowId: r.id,
       })));
 
-      const { data: homeworkStatusData } = await supabase.from("homework_status").select("*").eq("student_id", studentId);
+      const { data: homeworkStatusData, error: erroHomework } = await supabase.from("homework_status").select("*").eq("student_id", studentId);
+      if (erroHomework) throw erroHomework;
       if (!ativo) return;
       const hwObj = {};
       (homeworkStatusData || []).forEach((h) => { hwObj[h.lesson_record_id] = h.concluido; });
       setHomeworkStatus(hwObj);
 
-      const { data: billingData } = await supabase
-        .from("billing").select("*").eq("turma_id", turmaId).order("vencimento", { ascending: true });
+      const { data: billingData, error: erroCobrancas } = await supabase
+        .from("billing").select("*").or(`turma_id.eq.${turmaId},student_id.eq.${studentId}`).order("vencimento", { ascending: true });
+      if (erroCobrancas) throw erroCobrancas;
       if (!ativo) return;
       setCobranca((billingData || []).map((b) => ({
         mes: b.mes, valor: `R$ ${Number(b.valor).toFixed(2).replace(".", ",")}`, status: b.status,
@@ -3760,9 +3433,12 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
 
       setCarregandoDados(false);
     }
-    carregarDados();
+    carregarDados().catch(error => {
+      if (ativo) { setErroCargaPortal("Não foi possível carregar seu portal. Confira a conexão e tente novamente."); setCarregandoDados(false); }
+      console.error("Erro ao carregar o portal", error);
+    });
     return () => { ativo = false; };
-  }, [turmaId, studentId, loadKey]);
+  }, [turmaId, studentId, loadKey, role]);
 
   // Refetch silencioso quando o aluno volta a focar o app (troca de aba, minimiza+volta, etc.)
   useEffect(() => {
@@ -3930,6 +3606,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   };
 
   const avisarNaoComparecimento = async (chave) => {
+    if (statusMatricula(student) !== "ativo") { alert("Fale com a Teacher Mari para retomar suas aulas."); return; }
     const [y, m, d] = chave.split("-").map(Number);
     const dataISO = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     const horarioAula = dataHoraDaAula(dataISO, aulas[chave] && aulas[chave].horario);
@@ -3953,6 +3630,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
       .upsert({ turma_id: turmaId, data: dataISO, status: novoStatus, prazo_reposicao: prazoReposicao, aviso_pendente: true }, { onConflict: "turma_id,data" })
       .select().single();
 
+    if (error) { alert("Não foi possível registrar o aviso. Tente novamente."); return; }
     if (!error) {
       setAulas((prev) => ({ ...prev, [chave]: { status: novoStatus, prazo_reposicao: prazoReposicao, aviso_pendente: true, rowId: data.id } }));
       alert(novoStatus === "aRepor"
@@ -4038,14 +3716,14 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   };
 
   const registrarAula = async () => {
-    if (!novaAula.data || !novaAula.assunto) return;
+    if (!novaAula.data || !novaAula.assunto) { alert("Preencha a data e o assunto da aula."); return false; }
     const { data, error } = await supabase
       .from("lesson_records")
       .insert({ turma_id: turmaId, data: novaAula.data, assunto: novaAula.assunto, unidade: novaAula.unidade || null, cronograma_url: novaAula.cronogramaUrl, cronogramas_url: (novaAula.cronogramasUrl || []).filter(u => u.trim()), embeds: novaAula.embeds, presencas: novaAula.presencas || {}, homework: novaAula.homework || null, materiais_aula: novaAula.materiaisAula || [], conteudo_ensinado: novaAula.conteudoEnsinado || null, para_proxima_aula: novaAula.paraProximaAula || null })
-      .select().single();
+      .select("id").single();
     if (error) {
       alert("Erro ao registrar a aula: " + error.message);
-      return;
+      return false;
     }
     setAulasRegistradas((prev) => [{ ...novaAula, rowId: data.id }, ...prev]);
     if (novaAula.unidade && deveAtualizarUnidadeAtual(novaAula.data)) {
@@ -4064,11 +3742,13 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
       const chave = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
       setAulas((prev) => ({ ...prev, [chave]: { ...(prev[chave] || {}), status: "realizada", prazo_reposicao: null, rowId: lessonData.id } }));
     }
+    if (lessonError) alert("A aula foi registrada, mas o calendário não pôde ser atualizado. Confira o status dessa data.");
     // Salta o navegador de mês pra onde a aula foi registrada (senão ela "some" da view atual)
     const dataNova = new Date(novaAula.data + "T00:00:00");
     setMesHomework(dataNova.getMonth());
     setAnoHomework(dataNova.getFullYear());
     setNovaAula({ data: "", assunto: "", unidade: "", cronogramaUrl: "", cronogramasUrl: [""], embeds: [], presencas: {}, homework: "", materiaisAula: [], conteudoEnsinado: "", paraProximaAula: "" });
+    return true;
   };
 
   const salvarEdicaoAulaRegistrada = async () => {
@@ -4735,6 +4415,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   };
 
   const proximaAula = (() => {
+    if (role !== "admin" && statusMatricula(student) !== "ativo") return null;
     const agora = new Date();
     const candidatas = [];
 
@@ -4827,24 +4508,25 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   const unidadeAtual = codigoAtual ? rotuloUnidade(codigoAtual) : "Ainda não iniciado";
   const progressoPercentual = indiceAtual >= 0 ? Math.round(((indiceAtual + 1) / sequenciaCurriculo.length) * 100) : 0;
 
+  if (erroCargaPortal) return <div className="hub-loading"><p role="alert">{erroCargaPortal}</p><button onClick={() => setLoadKey(k => k + 1)}>Tentar novamente</button><button onClick={onLogout}>Sair</button></div>;
   if (carregandoDados) {
     return (
       <div style={{ minHeight: "100vh", width: "100%", background: bg, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: "16px" }}>
-        <img src={LOGO} alt="Teacher Mari Lessons" style={{ height: "80px", opacity: 0.9 }} />
+        <img src={LOGO} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = "data:image/png;base64," + LOGO_PDF_B64; }} alt="Teacher Mari Lessons" style={{ height: "80px", opacity: 0.9 }} />
         <p style={{ fontFamily: "'Poppins', sans-serif", color: dark ? "#FFF" : palette.purple, fontSize: "14px", fontWeight: 500 }}>Carregando seu portal...</p>
       </div>
     );
   }
 
   return (
-    <div style={{ minHeight: "100vh", width: "100%", background: bg, padding: "24px", transition: "background 0.2s ease" }}>
+    <div className="student-portal" style={{ minHeight: "100vh", width: "100%", background: bg, padding: "24px", transition: "background 0.2s ease" }}>
       <datalist id="lista-cronogramas">
         {homeworkLinks.map((h, i) => <option key={i} value={h.url}>{h.titulo}</option>)}
       </datalist>
       <div style={{ maxWidth: "1120px", margin: "0 auto" }}>
-        <div style={{ background: palette.purple, borderRadius: "18px", padding: "24px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", position: "relative", overflow: "hidden", flexWrap: "wrap", gap: "16px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "14px", position: "relative", zIndex: 1 }}>
-            <img src={LOGO} alt="Teacher Mari Lessons" style={{ height: "58px", flexShrink: 0 }} />
+        <div className="student-header" style={{ background: palette.purple, borderRadius: "18px", padding: "24px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", position: "relative", overflow: "hidden", flexWrap: "wrap", gap: "16px" }}>
+          <div className="student-header-info" style={{ display: "flex", alignItems: "center", gap: "14px", position: "relative", zIndex: 1 }}>
+            <img src={LOGO} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = "data:image/png;base64," + LOGO_PDF_B64; }} alt="Teacher Mari Lessons" style={{ height: "58px", flexShrink: 0 }} />
             <div>
               <p style={{ color: palette.lightGreen, fontSize: "12px", fontWeight: 600, marginBottom: "4px", letterSpacing: "0.06em", textTransform: "uppercase" }}>StudentHub</p>
               <h1 style={{ color: "#FFF", fontSize: "22px", fontWeight: 600 }}>
@@ -5204,7 +4886,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
           </div>
         )}
 
-        <div style={{ display: "flex", gap: "6px", marginBottom: "20px", overflowX: "auto" }}>
+        <div className="student-tabs" style={{ display: "flex", gap: "6px", marginBottom: "20px", overflowX: "auto" }}>
           {tabs.filter((tab) => {
             if (tab.id === "cobranca" && turma && turma.modalidade === "grupo") return false;
             if (tab.id === "materiais" && student.nivel === "Private Advanced Practice") return false;
@@ -5507,25 +5189,10 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                         </div>
                       )}
 
-                      <div style={{ marginTop: "8px", paddingTop: "16px", borderTop: `0.5px solid ${dark ? "#5A4AA0" : "#E5DCC8"}` }}>
-                        <p style={{ fontSize: "11px", fontWeight: 600, color: textSecondary, marginBottom: "4px", letterSpacing: "0.06em", textTransform: "uppercase" }}>📋 Planejador Semanal</p>
-                        <p style={{ fontSize: "11px", color: textSecondary, marginBottom: "10px", lineHeight: 1.4 }}>
-                          Só você vê estes dois campos. Servem pra você planejar e não esquecer onde parou. O aluno não vê.
-                        </p>
-
-                        <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Conteúdo exato ensinado — opcional</label>
-                        <textarea value={novaAula.conteudoEnsinado} onChange={(e) => setNovaAula((a) => ({ ...a, conteudoEnsinado: e.target.value }))}
-                          placeholder="Ex: Wh-questions com be, prática oral em pares"
-                          style={{ width: "100%", minHeight: "60px", padding: "10px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "12px", resize: "vertical" }} />
-
-                        <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Para próxima aula — opcional</label>
-                        <textarea value={novaAula.paraProximaAula} onChange={(e) => setNovaAula((a) => ({ ...a, paraProximaAula: e.target.value }))}
-                          placeholder="Ex: iniciar Unit 5B — common verbs"
-                          style={{ width: "100%", minHeight: "60px", padding: "10px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "14px", resize: "vertical" }} />
-                      </div>
+                      
 
                       <div style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
-                        <button onClick={async () => { await registrarAula(); setModalNovaAulaAberto(false); }}
+                        <button onClick={async () => { if (await registrarAula()) setModalNovaAulaAberto(false); }}
                           style={{ padding: "10px 18px", borderRadius: "8px", border: "none", cursor: "pointer", fontSize: "13px", fontWeight: 600, background: palette.orange, color: "#FFF", fontFamily: "'Poppins', sans-serif" }}>
                           Registrar aula
                         </button>
@@ -5781,22 +5448,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                         </div>
                       )}
 
-                      <div style={{ marginTop: "8px", paddingTop: "16px", borderTop: `0.5px solid ${dark ? "#5A4AA0" : "#E5DCC8"}` }}>
-                        <p style={{ fontSize: "11px", fontWeight: 600, color: textSecondary, marginBottom: "4px", letterSpacing: "0.06em", textTransform: "uppercase" }}>📋 Planejador Semanal</p>
-                        <p style={{ fontSize: "11px", color: textSecondary, marginBottom: "10px", lineHeight: 1.4 }}>
-                          Só você vê estes dois campos. O aluno não vê.
-                        </p>
-
-                        <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Conteúdo exato ensinado — opcional</label>
-                        <textarea value={rascunhoAulaRegistrada.conteudoEnsinado || ""} onChange={(e) => setRascunhoAulaRegistrada((r) => ({ ...r, conteudoEnsinado: e.target.value }))}
-                          placeholder="Ex: Wh-questions com be, prática oral em pares"
-                          style={{ width: "100%", minHeight: "60px", padding: "10px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "12px", resize: "vertical" }} />
-
-                        <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Para próxima aula — opcional</label>
-                        <textarea value={rascunhoAulaRegistrada.paraProximaAula || ""} onChange={(e) => setRascunhoAulaRegistrada((r) => ({ ...r, paraProximaAula: e.target.value }))}
-                          placeholder="Ex: iniciar Unit 5B — common verbs"
-                          style={{ width: "100%", minHeight: "60px", padding: "10px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "14px", resize: "vertical" }} />
-                      </div>
+                      
 
                       <div style={{ display: "flex", gap: "8px" }}>
                         <button onClick={salvarEdicaoAulaRegistrada} style={{ padding: "10px 16px", borderRadius: "8px", border: "none", cursor: "pointer", fontSize: "13px", fontWeight: 600, background: palette.orange, color: "#FFF" }}>Salvar</button>
@@ -5929,7 +5581,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                   else if (!status && turma && turma.dias_horarios) {
                     const diaSemana = new Date(iso + "T00:00:00").getDay();
                     const ehDiaDaTurma = turma.dias_horarios.some((dh) => DIAS_SEMANA_MAP[dh.dia] === diaSemana);
-                    const hojeISO = new Date().toISOString().slice(0, 10);
+                    const hojeISO = dataHub();
                     const encerrada = turma.data_fim && iso > turma.data_fim;
                     if (ehDiaDaTurma && iso >= hojeISO && !encerrada) status = "agendada";
                   }
@@ -6262,7 +5914,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                           onChange={(e) => e.target.files[0] && anexarBoleto(c.rowId, e.target.files[0])} />
                       </label>
                       {c.boletoUrl && (
-                        <a href={c.boletoUrl} target="_blank" rel="noopener noreferrer"
+                        <a href="#" onClick={e => { e.preventDefault(); abrirBoletoHub(c.boletoUrl).catch(error => alert(error.message)); }}
                           style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", background: dark ? "#5A4AA0" : "#FFF", color: dark ? "#FFF" : palette.purple, textDecoration: "none", border: `1px solid ${palette.lavender}55` }}>
                           👁 Ver boleto
                         </a>
@@ -6311,11 +5963,11 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                   ) : (
                     c.boletoUrl && (
                       <div style={{ marginTop: "12px", paddingTop: "12px", borderTop: `0.5px solid ${dark ? "#5A4AA0" : "#E5DCC8"}`, display: "flex", gap: "8px" }}>
-                        <a href={c.boletoUrl} target="_blank" rel="noopener noreferrer"
+                        <a href="#" onClick={e => { e.preventDefault(); abrirBoletoHub(c.boletoUrl).catch(error => alert(error.message)); }}
                           style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", background: dark ? "#5A4AA0" : "#FFF", color: dark ? "#FFF" : palette.purple, textDecoration: "none" }}>
                           Visualizar boleto
                         </a>
-                        <a href={c.boletoUrl} download={c.nomeArquivo || "boleto.pdf"}
+                        <a href="#" onClick={e => { e.preventDefault(); abrirBoletoHub(c.boletoUrl, true).catch(error => alert(error.message)); }}
                           style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", background: palette.orange, color: "#FFF", textDecoration: "none" }}>
                           Baixar boleto
                         </a>
@@ -6393,7 +6045,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
 // ---------- SELETOR DE ESCOPO (componente global pra evitar bug de foco) ----------
 function SeletorEscopo({ config, setConfig, label, unidadeAluno, unidadesEstudadas, unidadesAnteriores, dark, palette, inputStyle, cardIA, nome }) {
   const temUnidade = !!unidadeAluno;
-  const temAnteriores = unidadesAnteriores && unidadesAnteriores.length > 0;
+  
   return (
     <div style={{ ...cardIA, marginBottom: "16px" }}>
       <p style={{ fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, margin: "0 0 10px" }}>{label || "Sobre qual conteúdo?"}</p>
@@ -6469,7 +6121,7 @@ function PraticarComIA({ student, turma, dark, palette, textSecondary, cardBg })
   }, [mensagensChat]);
 
   const nivelAluno = student.nivel || "Beginner";
-  const studentId = student.id; // usado no log de IA
+   // usado no log de IA
 
   // Converte "Unit 5A" → "5A" ou "Practical English 2" → "PE2"
   const labelParaCodigo = (label) => {
@@ -8201,7 +7853,7 @@ function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) 
   const [tela, setTela] = useState("inicio"); // inicio | sessao | resultado | semCards
   const [decks, setDecks] = useState([]);
   const [deckSelecionado, setDeckSelecionado] = useState(null);
-  const [modoSelecionado, setModoSelecionado] = useState(null); // "deck" | "revisao_geral" | "revisao_dificeis" | "modo_livre"
+  const [, setModoSelecionado] = useState(null); // "deck" | "revisao_geral" | "revisao_dificeis" | "modo_livre"
   const [decksLivreSelecionados, setDecksLivreSelecionados] = useState([]);
   const [cardsHoje, setCardsHoje] = useState([]);
   const [indiceAtual, setIndiceAtual] = useState(0);
@@ -8213,7 +7865,7 @@ function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) 
   const [mostrarModoLivre, setMostrarModoLivre] = useState(false);
   const [modalidade, setModalidade] = useState("memory"); // memory | practice
 
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = dataHub();
 
   // SM-2: calcula próximo intervalo
   const calcularSM2 = (avaliacao, intervaloAtual, facilidadeAtual, repeticoesAtuais) => {
@@ -8470,8 +8122,8 @@ function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) 
     setCarregando(false);
   };
 
-  const corAvaliacao = (av) => av === "facil" ? palette.lightGreen : av === "ok" ? palette.lavender : "#F7C1C1";
-  const textoAvaliacao = (av) => av === "facil" ? "Fácil ✓" : av === "ok" ? "Ok" : "Difícil";
+  
+  
 
   if (carregando) return (
     <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "200px" }}>
@@ -8783,117 +8435,113 @@ function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) 
 }
 
 // ---------- APP (controla navegação entre login e dashboard) ----------
+async function identificarAcessoHub(user, papelSolicitado) {
+  const { data: admin, error: erroAdmin } = await supabase.from("admins").select("id").eq("id", user.id).maybeSingle();
+  if (erroAdmin) throw new Error("Não foi possível verificar seu acesso. Tente novamente.");
+  if (admin) {
+    if (papelSolicitado === "aluno") throw new Error("Selecione Professora para entrar com esta conta.");
+    return { papel: "admin", aluno: null };
+  }
+  if (papelSolicitado === "admin") throw new Error("Este acesso é exclusivo da Teacher Mari. Selecione Aluno.");
+  const { data: aluno, error } = await supabase.from("students").select("*").eq("id", user.id).maybeSingle();
+  if (error) throw new Error("Não foi possível carregar seu perfil. Tente novamente.");
+  if (!aluno) throw new Error("Esta conta não está vinculada a um aluno. Fale com a Teacher Mari.");
+  if (statusMatricula(aluno) === "arquivado") throw new Error("Seu portal está arquivado. Fale com a Teacher Mari para retomar.");
+  return { papel: "aluno", aluno };
+}
 function App() {
   const { useEffect } = React;
   const [logado, setLogado] = useState(false);
   const [papel, setPapel] = useState("aluno");
   const [alunoSelecionado, setAlunoSelecionado] = useState(null);
-  const [carregandoLogin, setCarregandoLogin] = useState(false);
   const [verificandoSessao, setVerificandoSessao] = useState(true);
+  const [erroAcesso, setErroAcesso] = useState("");
 
-  useEffect(() => {
-    async function restaurarSessao() {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const user = sessionData.session && sessionData.session.user;
-      if (!user) {
-        setVerificandoSessao(false);
-        return;
-      }
-      const { data: studentData } = await supabase.from("students").select("*").eq("id", user.id).single();
-      if (studentData?.enrollment_status === "arquivado") { await supabase.auth.signOut(); setVerificandoSessao(false); return; }
-      if (studentData) {
-        setAlunoSelecionado(studentData);
-        setPapel("aluno");
-      } else {
-        const {data:admin} = await supabase.from("admins").select("id").eq("id",user.id).maybeSingle();
-        if(!admin){await supabase.auth.signOut();setVerificandoSessao(false);return;}
-        setPapel("admin");
-      }
-      setLogado(true);
-      setVerificandoSessao(false);
-    }
-    restaurarSessao();
-  }, []);
-
-  const sair = async () => {
-    await supabase.auth.signOut();
+  const limparAcesso = () => {
     setLogado(false);
     setAlunoSelecionado(null);
+    setPapel("aluno");
   };
+  const sair = async () => {
+    limparAcesso();
+    const { error } = await supabase.auth.signOut();
+    if (error) setErroAcesso("Não foi possível encerrar a sessão no servidor. Confira a conexão.");
+  };
+  useEffect(() => {
+    let ativo = true;
+    async function restaurarSessao() {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!data.session?.user) return;
+        const acesso = await identificarAcessoHub(data.session.user);
+        if (!ativo) return;
+        setPapel(acesso.papel);
+        setAlunoSelecionado(acesso.aluno);
+        setLogado(true);
+      } catch (error) {
+        if (ativo) { limparAcesso(); setErroAcesso(error.message || "Não foi possível recuperar sua sessão."); }
+      } finally {
+        if (ativo) setVerificandoSessao(false);
+      }
+    }
+    restaurarSessao();
+    const { data: listener } = supabase.auth.onAuthStateChange((evento) => {
+      if (evento === "SIGNED_OUT" && ativo) limparAcesso();
+    });
+    return () => { ativo = false; listener.subscription.unsubscribe(); };
+  }, []);
 
-  if (verificandoSessao) {
-    return (
-      <div style={{ minHeight: "100vh", width: "100%", background: palette.cream, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <p style={{ fontFamily: "'Poppins', sans-serif", color: palette.purple, fontSize: "14px" }}>Carregando...</p>
-      </div>
-    );
-  }
+  // Atualiza o acesso ao retornar ao app e encerra a visualização de contas arquivadas.
+  useEffect(() => {
+    if (!logado || papel !== "aluno") return;
+    let ativo = true;
+    async function reverAcesso() {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) return;
+        if (!data.session?.user) { if (ativo) limparAcesso(); return; }
+        const acesso = await identificarAcessoHub(data.session.user, "aluno");
+        if (ativo) setAlunoSelecionado(acesso.aluno);
+      } catch (error) {
+        if (ativo) { limparAcesso(); setErroAcesso(error.message); }
+      }
+    }
+    const timer = setInterval(reverAcesso, 60000);
+    document.addEventListener("visibilitychange", reverAcesso);
+    return () => { ativo = false; clearInterval(timer); document.removeEventListener("visibilitychange", reverAcesso); };
+  }, [logado, papel]);
 
-  if (!logado) {
-    return (
-      <PortalLogin
-        onLogin={async (r, user) => {
-          if (r === "aluno") {
-            setCarregandoLogin(true);
-            const { data, error } = await supabase.from("students").select("*").eq("id", user.id).single();
-            setCarregandoLogin(false);
-            if (error && error.code !== "PGRST116") {
-              // erro técnico (rede, permissão) — não é "aluno inexistente"
-              alert("Erro ao carregar seus dados: " + error.message + "\nTente novamente em alguns segundos.");
-              await supabase.auth.signOut();
-              return;
-            }
-            if (!data) {
-              alert("Esse login não está vinculado a nenhum aluno cadastrado. Fale com a Teacher Mari.");
-              await supabase.auth.signOut();
-              return;
-            }
-            if(data.enrollment_status==="arquivado"){alert("Seu portal está arquivado. Fale com a Teacher Mari para retomar.");await supabase.auth.signOut();return;}
-            setAlunoSelecionado(data);
-          } else {
-            // Tentando entrar como admin: verifica se esse usuário É admin
-            // Regra: admin é qualquer conta que NÃO está cadastrada como aluno em `students`
-            setCarregandoLogin(true);
-            const { data: adminExistente } = await supabase.from("admins").select("id").eq("id", user.id).maybeSingle();
-            setCarregandoLogin(false);
-            if (!adminExistente) {
-              // É aluno tentando entrar como professora — bloqueia
-              alert("Este acesso é só pra Teacher Mari. Alunos devem entrar pela opção \"Aluno\" no login.");
-              await supabase.auth.signOut();
-              return;
-            }
-          }
-          setPapel(r);
-          setLogado(true);
-        }}
-      />
-    );
-  }
-
-  if (papel === "admin" && !alunoSelecionado) {
-    return <AdminPanel onLogout={sair} onSelectStudent={setAlunoSelecionado} />;
-  }
-
-  return (
-    <React.Fragment>{papel==="aluno" && alunoSelecionado?.enrollment_status==="inativo" && <div style={{background:"#FAEAD3",padding:16,color:"#1D1050",textAlign:"center"}}><b>Que tal retomar seus estudos? 💜</b> Seu Student Hub continua disponível para revisar o que aprendeu. Fale com a Teacher Mari quando estiver pronto!</div>}
-    <StudentDashboard
-      onLogout={sair}
-      role={papel}
-      student={alunoSelecionado}
+  if (verificandoSessao) return <div className="hub-loading">Carregando...</div>;
+  if (!logado) return <React.Fragment>
+    {erroAcesso && <p role="alert" className="hub-access-error">{erroAcesso}</p>}
+    <PortalLogin onLogin={async (papelSolicitado, user) => {
+      setErroAcesso("");
+      try {
+        const acesso = await identificarAcessoHub(user, papelSolicitado);
+        setPapel(acesso.papel);
+        setAlunoSelecionado(acesso.aluno);
+        setLogado(true);
+      } catch (error) {
+        limparAcesso();
+        setErroAcesso(error.message);
+      }
+    }} />
+  </React.Fragment>;
+  if (papel === "admin" && !alunoSelecionado) return <AdminPanel onLogout={sair} onSelectStudent={setAlunoSelecionado} />;
+  return <React.Fragment>
+    {papel === "aluno" && statusMatricula(alunoSelecionado) === "inativo" && <div className="hub-pause-notice"><b>Que tal retomar seus estudos? 💜</b> Seu Student Hub continua disponível para revisar o que aprendeu. Fale com a Teacher Mari quando estiver pronto!</div>}
+    <StudentDashboard key={alunoSelecionado.id} onLogout={sair} role={papel} student={alunoSelecionado}
       onBack={papel === "admin" ? () => setAlunoSelecionado(null) : null}
-      onSwitchStudent={papel === "admin" ? (novoAluno) => setAlunoSelecionado(novoAluno) : null}
-      onStudentUpdated={(dados) => setAlunoSelecionado((prev) => {
+      onSwitchStudent={papel === "admin" ? setAlunoSelecionado : null}
+      onStudentUpdated={dados => setAlunoSelecionado(prev => {
         if (!prev) return prev;
-        const { turmas: novasTurmas, ...restoDosDados } = dados;
-        return {
-          ...prev,
-          ...restoDosDados,
-          turmas: novasTurmas ? { ...(prev.turmas || {}), ...novasTurmas } : prev.turmas,
-        };
+        const { turmas, ...resto } = dados;
+        return { ...prev, ...resto, turmas: turmas ? { ...(prev.turmas || {}), ...turmas } : prev.turmas };
       })}
     />
-    </React.Fragment>
-  );
+  </React.Fragment>;
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(<App />);
