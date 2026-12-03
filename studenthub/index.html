@@ -1766,6 +1766,34 @@ function baixarBackupHub(backup) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const calendarParts = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+function calendarSlot(timestamp) {
+  if (!timestamp) return null;
+  const parts = Object.fromEntries(calendarParts.formatToParts(new Date(timestamp)).map(p => [p.type, p.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+
+function calendarCoversSlot(rows, date, time, exact = false) {
+  return rows.some(row => {
+    const start = calendarSlot(row.starts_at);
+    const original = calendarSlot(row.original_start);
+    if (original?.date === date && (original.time === time || (!exact && !row.reposicao))) return true;
+    return start.date === date && (start.time === time || (!exact && !row.reposicao));
+  });
+}
+
+function CalendarMeetLink({ event, admin = false }) {
+  if (!event.meet_url) return <span role="status" style={{ fontSize: "12px", flexShrink: 0 }}>{admin ? "Falta link do Meet" : "Link em preparação"}</span>;
+  return <a href={event.meet_url} target="_blank" rel="noopener noreferrer"
+    style={{ padding: "9px 12px", borderRadius: "8px", background: palette.orange, color: "#FFF", fontSize: "13px", fontWeight: 600, textDecoration: "none", flexShrink: 0 }}>
+    {admin ? "Entrar no Meet" : "Entrar na aula →"}
+  </a>;
+}
+
 function AdminPanel({ onLogout, onSelectStudent, session }) {
   const [pixForm, setPixForm] = useState({ chave: "", nome: "MARIANA CRUZ", cidade: "" });
   const [pixSalvo, setPixSalvo] = useState(false);
@@ -1906,14 +1934,15 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
 
   const carregarDashboardAdmin = async () => {
     const hoje = new Date();
-    const amanha = new Date(hoje);
-    amanha.setDate(hoje.getDate() + 1);
-    const isoDe = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const hojeISO = isoDe(hoje);
-    const amanhaISO = isoDe(amanha);
+    const hojeISO = calendarSlot(hoje).date;
+    const amanhaISO = calendarSlot(new Date(hoje.getTime() + 86400000)).date;
     const DIAS_MAP = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
-    const diaHoje = DIAS_MAP[hoje.getDay()];
-    const diaAmanha = DIAS_MAP[amanha.getDay()];
+    const diaHoje = DIAS_MAP[new Date(hojeISO + "T12:00:00Z").getUTCDay()];
+    const diaAmanha = DIAS_MAP[new Date(amanhaISO + "T12:00:00Z").getUTCDay()];
+    const limite = new Date(Date.parse(amanhaISO + "T03:00:00Z") + 86400000).toISOString();
+    const inicio = hojeISO + "T03:00:00Z";
+    const { data: calendarRows } = await supabase.from("studenthub_calendar_events").select("*")
+      .or(`and(starts_at.gte.${inicio},starts_at.lt.${limite}),and(original_start.gte.${inicio},original_start.lt.${limite})`);
 
     // Agrupa turmas -> alunos pra poder juntar nome do aluno em cobranças/reposições
     const alunosPorTurma = new Map();
@@ -2060,7 +2089,28 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
         });
       });
       // Ordena por horário
-      return lista.sort((a, b) => (a.horario || "").localeCompare(b.horario || ""));
+      const rows = calendarRows || [];
+      const merged = lista.filter(aula => {
+        const turmaRows = rows.filter(row => row.turma_id === aula.turma_id);
+        return !calendarCoversSlot(turmaRows, dataISO, aula.horario, Boolean(aula.vindaDe));
+      });
+      for (const row of rows) {
+        const slot = calendarSlot(row.starts_at);
+        if (row.cancelled || slot.date !== dataISO || !turmasMap.has(row.turma_id)) continue;
+        const turmaData = turmasMap.get(row.turma_id);
+        const info = infoTurma(row.turma_id);
+        const savedToday = (lessonsData || []).filter(lesson => lesson.turma_id === row.turma_id && lesson.data === dataISO);
+        const exact = savedToday.find(lesson => lesson.horario?.slice(0, 5) === slot.time);
+        const singleRegular = !row.reposicao && rows.filter(event => !event.cancelled && !event.reposicao && event.turma_id === row.turma_id && calendarSlot(event.starts_at).date === dataISO).length === 1;
+        const saved = exact || (singleRegular && savedToday.length === 1 && !savedToday[0].horario ? savedToday[0] : null);
+        merged.push({
+          turma_id: row.turma_id, horario: slot.time, nomes: info.nomes,
+          representante: info.representante, nivel: turmaData.turma?.nivel,
+          unidade: turmaData.turma?.unidade_atual, evento: row,
+          status: saved?.status || (row.reposicao ? "reposicaoAgendada" : "agendada"),
+        });
+      }
+      return merged.sort((a, b) => (a.horario || "").localeCompare(b.horario || ""));
     };
 
     setAulasHoje(construirAulas(diaHoje, hojeISO));
@@ -2438,8 +2488,9 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
                       else if (a.status === "expirada") { corBadge = "#3B1F6E"; textoBadge = "#DDD6FE"; labelStatus = "Expirada"; }
                       else if (a.status === "reposicaoAgendada") { corBadge = palette.lavender; textoBadge = palette.purple; labelStatus = "Reposição"; }
                       return (
-                        <button key={i} onClick={() => onSelectStudent(a.representante)}
-                          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderRadius: "10px", background: pendente ? "#FCF0F0" : palette.cream, border: pendente ? "1px solid #E24B4A" : "none", cursor: "pointer", width: "100%", textAlign: "left", gap: "10px" }}>
+                        <div key={a.evento?.event_id || i} style={{display:"flex", alignItems:"center", gap:8, flexWrap:"wrap"}}>
+                        <button onClick={() => onSelectStudent(a.representante)}
+                          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderRadius: "10px", background: pendente ? "#FCF0F0" : palette.cream, border: pendente ? "1px solid #E24B4A" : "none", cursor: "pointer", flex: "1 1 180px", minWidth: 0, textAlign: "left", gap: "10px" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "12px", flex: 1, minWidth: 0 }}>
                             <span style={{ fontSize: "13px", fontWeight: 700, color: palette.purple, minWidth: "50px" }}>{a.horario}</span>
                             <div style={{ minWidth: 0 }}>
@@ -2449,6 +2500,8 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
                           </div>
                           {labelStatus && <span style={{ fontSize: "10px", fontWeight: 700, padding: "4px 8px", borderRadius: "10px", background: corBadge, color: textoBadge, whiteSpace: "nowrap", flexShrink: 0 }}>{labelStatus}</span>}
                         </button>
+                        {a.evento && <CalendarMeetLink event={a.evento} admin />}
+                        </div>
                       );
                     })}
                   </div>
@@ -2467,14 +2520,17 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
                 ? <p style={{ fontSize: "13px", color: palette.purple + "99", fontStyle: "italic" }}>Nenhuma aula amanhã.</p>
                 : <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                     {aulasAmanha.map((a, i) => (
-                      <button key={i} onClick={() => onSelectStudent(a.representante)}
-                        style={{ display: "flex", alignItems: "center", padding: "10px 14px", borderRadius: "10px", background: palette.cream, border: "none", cursor: "pointer", width: "100%", textAlign: "left", gap: "12px" }}>
+                      <div key={a.evento?.event_id || i} style={{display:"flex", alignItems:"center", gap:8, flexWrap:"wrap"}}>
+                      <button onClick={() => onSelectStudent(a.representante)}
+                        style={{ display: "flex", alignItems: "center", padding: "10px 14px", borderRadius: "10px", background: palette.cream, border: "none", cursor: "pointer", flex: "1 1 180px", minWidth: 0, textAlign: "left", gap: "12px" }}>
                         <span style={{ fontSize: "13px", fontWeight: 700, color: palette.purple, minWidth: "50px" }}>{a.horario}</span>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: palette.purple, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.nomes}</p>
                           <p style={{ margin: "2px 0 0", fontSize: "11px", color: palette.purple + "99" }}>{a.nivel}{a.unidade ? ` · ${a.unidade}` : ""}</p>
                         </div>
                       </button>
+                      {a.evento && <CalendarMeetLink event={a.evento} admin />}
+                      </div>
                     ))}
                   </div>
               }
@@ -4414,10 +4470,38 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
     return new Date(`${dataISO}T${horarioDoDia.horario}:00`);
   };
 
+  const [calendarEvents, setCalendarEvents] = React.useState([]);
+  const [calendarStatus, setCalendarStatus] = React.useState("loading");
+  React.useEffect(() => {
+    if (!student.turma_id || statusMatricula(student) !== "ativo") return;
+    setCalendarStatus("loading");
+    let active = true;
+    let requestIndex = 0;
+    const load = async () => {
+      const index = ++requestIndex;
+      const start = new Date(Date.now() - 86400000).toISOString();
+      const { data, error } = await supabase.from("studenthub_calendar_events").select("*")
+        .eq("turma_id", student.turma_id).or(`ends_at.gte.${start},original_start.gte.${start}`);
+      if (!active || index !== requestIndex) return;
+      setCalendarStatus(error ? "error" : "ready");
+      if (!error) setCalendarEvents(data || []);
+    };
+    load();
+    const interval = setInterval(load, 60000);
+    window.addEventListener("focus", load);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", load);
+    };
+  }, [student.turma_id, student.enrollment_status]);
+
   const proximaAula = (() => {
     if (role !== "admin" && statusMatricula(student) !== "ativo") return null;
     const agora = new Date();
-    const candidatas = [];
+    const candidatas = calendarEvents
+      .filter(event => !event.cancelled && new Date(event.ends_at) > agora)
+      .map(event => ({ dataHora: new Date(event.starts_at), evento: event, reagendada: event.reposicao }));
 
     // 1. Todas as aulas com registro no banco (status "agendada" ou "reposicaoAgendada")
     //    Isso pega: aulas extras em dias não oficiais, aulas movidas, agendadas explícitas em dias oficiais.
@@ -4434,7 +4518,8 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
         } else {
           dataHora = dataHoraDaAula(dataISO, null);
         }
-        if (dataHora && dataHora >= agora) {
+        const horario = r.horario?.slice(0, 5) || (dataHora && calendarSlot(dataHora).time);
+        if (dataHora && dataHora >= agora && !calendarCoversSlot(calendarEvents, dataISO, horario, true)) {
           candidatas.push({ dataHora, reagendada: r.status === "reposicaoAgendada" });
         }
       });
@@ -4454,7 +4539,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
         if (!dh) continue;
         const chave = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
         // Se já existe qualquer registro (agendada/realizada/cancelada/aRepor/etc), o bloco 1 já cuidou
-        if (aulas[chave]) continue;
+        if (aulas[chave] || calendarCoversSlot(calendarEvents, dataISO, dh.horario)) continue;
         const dataHora = new Date(`${dataISO}T${dh.horario}:00`);
         if (dataHora >= agora) { candidatas.push({ dataHora, reagendada: false }); break; }
       }
@@ -4943,7 +5028,11 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                     {proximaAula && proximaAula.reagendada ? " (rescheduled)" : ""}
                   </p>
                 </div>
-                {turma && turma.link_aula ? (
+                {student.turma_id && statusMatricula(student) === "ativo" && calendarStatus !== "ready" ? (
+                  <span role="status" style={{fontSize:"12px", color:textSecondary}}>
+                    {calendarStatus === "error" ? "Não foi possível atualizar o link da aula" : "Atualizando o link da aula…"}
+                  </span>
+                ) : proximaAula?.evento ? <CalendarMeetLink event={proximaAula.evento} /> : proximaAula && turma?.link_aula ? (
                   <a href={turma.link_aula} target="_blank" rel="noopener noreferrer"
                     style={{ padding: "10px 16px", borderRadius: "8px", background: palette.orange, color: "#FFF", fontSize: "13px", fontWeight: 600, textDecoration: "none" }}>
                     Entrar na aula →
