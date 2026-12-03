@@ -1794,7 +1794,7 @@ function CalendarMeetLink({ event, admin = false }) {
   </a>;
 }
 
-function AdminPanel({ onLogout, onSelectStudent, session }) {
+function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin }) {
   const [pixForm, setPixForm] = useState({ chave: "", nome: "MARIANA CRUZ", cidade: "" });
   const [pixSalvo, setPixSalvo] = useState(false);
   const [pixAberto, setPixAberto] = useState(false);
@@ -1841,7 +1841,6 @@ function AdminPanel({ onLogout, onSelectStudent, session }) {
     setPixAberto(false);
   };
   const { useEffect } = React;
-  const [abaAdmin, setAbaAdmin] = useState("alunos");
   const [menuAberto,setMenuAberto]=useState(false);
   const [materiaisAdmin, setMateriaisAdmin] = useState([]);
   const [nivelSelecionado, setNivelSelecionado] = useState(null);
@@ -4643,7 +4642,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
               {dark ? "☀" : "☾"}
             </button>
             {role === "admin" && onBack && (
-              <button onClick={onBack} style={{ fontSize: "12px", color: "#FFF", background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "10px", padding: "8px 12px", cursor: "pointer" }}>‹ Alunos</button>
+              <button onClick={onBack} style={{ fontSize: "12px", color: "#FFF", background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "10px", padding: "8px 12px", cursor: "pointer" }}>‹ Painel</button>
             )}
             {role === "admin" && (
               <button onClick={() => (mostrarEditarTurma ? setMostrarEditarTurma(false) : abrirEdicaoTurma())} style={{ fontSize: "12px", color: "#FFF", background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "10px", padding: "8px 12px", cursor: "pointer" }}>Editar turma</button>
@@ -8543,10 +8542,12 @@ function App() {
   const [logado, setLogado] = useState(false);
   const [papel, setPapel] = useState("aluno");
   const [alunoSelecionado, setAlunoSelecionado] = useState(null);
+  const [abaAdmin, setAbaAdmin] = useState("aulasHoje");
   const [verificandoSessao, setVerificandoSessao] = useState(true);
   const [erroAcesso, setErroAcesso] = useState("");
 
   const limparAcesso = () => {
+    setAbaAdmin("aulasHoje");
     setLogado(false);
     setAlunoSelecionado(null);
     setPapel("aluno");
@@ -8618,7 +8619,7 @@ function App() {
       }
     }} />
   </React.Fragment>;
-  if (papel === "admin" && !alunoSelecionado) return <AdminPanel onLogout={sair} onSelectStudent={setAlunoSelecionado} />;
+  if (papel === "admin" && !alunoSelecionado) return <AdminPanel onLogout={sair} onSelectStudent={setAlunoSelecionado} abaAdmin={abaAdmin} setAbaAdmin={setAbaAdmin} />;
   return <React.Fragment>
     {papel === "aluno" && statusMatricula(alunoSelecionado) === "inativo" && <div className="hub-pause-notice"><b>Que tal retomar seus estudos? 💜</b> Seu Student Hub continua disponível para revisar o que aprendeu. Fale com a Teacher Mari quando estiver pronto!</div>}
     <StudentDashboard key={alunoSelecionado.id} onLogout={sair} role={papel} student={alunoSelecionado}
