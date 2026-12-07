@@ -53,48 +53,123 @@ function financeTotals(rows, paidInPeriod, today) {
   return totals;
 }
 
-function FinanceAdminSummary({ month, totalsByMonth, onMonthChange, disableMonthChange }) {
+function FinanceAdminSummary({ month, totals, onOverdue }) {
+  const format = cents => financeMoney.format(cents / 100);
+  return <section aria-label="Resumo mensal" className="finance-overview">
+    <h3>Resumo de {financePeriodLabel(month).toLocaleLowerCase("pt-BR")}</h3>
+    <dl className="finance-month-totals">
+      <div><dt>Total do mês</dt><dd>{format(totals.charged)}</dd></div>
+      <div><dt>Já recebido</dt><dd>{format(totals.paid)}</dd></div>
+      <div><dt>A receber</dt><dd>{format(totals.open)}</dd></div>
+      <div className="finance-overdue-total">
+        <dt>Atrasado</dt><dd>{format(totals.overdue)}</dd>
+        <button type="button" aria-label="Atrasado: ver alunos com cobrança vencida" onClick={onOverdue}><span aria-hidden="true">›</span></button>
+      </div>
+    </dl>
+  </section>;
+}
+
+function FinanceAdminHistory({ month, totalsByMonth, onMonthChange, disableMonthChange }) {
   const year = month.slice(0, 4);
   const totals = totalsByMonth[month];
   const format = cents => financeMoney.format(cents / 100);
-  return <section aria-label="Resumo mensal" className="finance-overview">
-    <div className="finance-overview-totals">
-      <div className="finance-overview-charges">
-        <h3>Cobranças de {financePeriodLabel(month).toLocaleLowerCase("pt-BR")}</h3>
-        <dl>
-          <div><dt>Total lançado</dt><dd>{format(totals.charged)}</dd></div>
-          <div><dt>Já recebido</dt><dd>{format(totals.paid)}</dd></div>
-          <div><dt>A receber</dt><dd>{format(totals.open)}</dd></div>
-        </dl>
-      </div>
-      <div className="finance-overview-cash">
-        <h3>Caixa</h3>
-        <dl><div><dt>Entrou no mês</dt><dd>{format(totals.cash)}</dd></div></dl>
-        <span>Por data de pagamento</span>
-      </div>
-    </div>
-    <dl className="finance-summary-details">
-      <div><dt>Vencido</dt><dd>{format(totals.overdue)}</dd></div>
-      <div><dt>A confirmar</dt><dd>{format(totals.toConfirm)}</dd></div>
-    </dl>
+  return <details className="finance-year">
+    <summary>Histórico mensal e caixa de {year}</summary>
+    <p className="finance-note">Entrou no mês considera a data do pagamento.</p>
     {totals.undated > 0 && <p className="finance-note">
       {totals.undated === 1 ? "Há 1 pagamento confirmado sem data de recebimento." : `Há ${totals.undated} pagamentos confirmados sem data de recebimento.`} Complete a data na cobrança para incluir o valor no caixa.
     </p>}
-    <details className="finance-year">
-      <summary>Ver mês a mês em {year}</summary>
-      <div className="finance-table-wrap" tabIndex={0} role="region" aria-label={`Totais mensais de ${year}`}>
-        <table>
-          <thead><tr><th scope="col">Mês</th><th scope="col">Total lançado</th><th scope="col">Já recebido</th><th scope="col">A receber</th><th scope="col">Entrou no mês</th></tr></thead>
-          <tbody>
-            {Object.entries(totalsByMonth).map(([period, values]) => <tr key={period} aria-current={period === month ? "true" : undefined}>
-              <th scope="row"><button type="button" disabled={disableMonthChange} onClick={() => onMonthChange(period)}>{financePeriodLabel(period)}</button></th>
-              <td>{format(values.charged)}</td><td>{format(values.paid)}</td><td>{format(values.open)}</td><td>{format(values.cash)}</td>
-            </tr>)}
-          </tbody>
-        </table>
-      </div>
-    </details>
-  </section>;
+    {!!totals.toConfirm && <p className="finance-note">Pagamentos deste mês a confirmar: {format(totals.toConfirm)}.</p>}
+    <div className="finance-table-wrap" tabIndex={0} role="region" aria-label={`Totais mensais de ${year}`}>
+      <table>
+        <thead><tr><th scope="col">Mês</th><th scope="col">Total do mês</th><th scope="col">Já recebido</th><th scope="col">A receber</th><th scope="col">Atrasado</th><th scope="col">Entrou no mês</th></tr></thead>
+        <tbody>
+          {Object.entries(totalsByMonth).map(([period, values]) => <tr key={period} aria-current={period === month ? "true" : undefined}>
+            <th scope="row"><button type="button" disabled={disableMonthChange} onClick={() => onMonthChange(period)}>{financePeriodLabel(period)}</button></th>
+            <td>{format(values.charged)}</td><td>{format(values.paid)}</td><td>{format(values.open)}</td><td>{format(values.overdue)}</td><td>{format(values.cash)}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+  </details>;
+}
+
+function FinancePixAdmin() {
+  const [config, setConfig] = React.useState(undefined);
+  const [form, setForm] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+  const [version, setVersion] = React.useState(0);
+  const fields = "chave, nome, cidade, visivel, atualizado_em";
+  React.useEffect(() => {
+    let active = true;
+    supabase.from("config_pix").select(fields).eq("id", 1).maybeSingle()
+      .then(result => { const row = financeResult(result); if (active) setConfig(row); })
+      .catch(() => { if (active) setError("Não foi possível carregar a configuração do Pix."); });
+    return () => { active = false; };
+  }, [version]);
+
+  async function save(changes, message) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const record = { ...changes, atualizado_em: new Date().toISOString() };
+    try {
+      const table = supabase.from("config_pix");
+      const mutation = config
+        ? table.update(record).eq("id", 1).eq("atualizado_em", config.atualizado_em)
+        : table.insert({ id: 1, ...record });
+      const saved = financeResult(await mutation.select(fields).maybeSingle());
+      if (!saved) throw new Error("O Pix foi alterado em outra sessão. Atualize e tente novamente.");
+      setConfig(saved);
+      setForm(null);
+      setNotice(message);
+    } catch (error) {
+      setError(error.code === "23505" ? "O Pix já foi configurado. Atualize para carregar os dados." : error.message || "Não foi possível salvar o Pix.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const configured = Boolean(config?.chave);
+  const shown = configured && config.visivel;
+  return <aside className="finance-pix-panel" aria-labelledby="finance-pix-heading">
+    <h3 id="finance-pix-heading">Pix no portal</h3>
+    {error && <p role="alert">{error} <button type="button" disabled={busy} onClick={() => {
+      setForm(null); setError(""); setVersion(value => value + 1);
+    }}>Atualizar</button></p>}
+    {notice && <p role="status">{notice}</p>}
+    {config === undefined && !error && <p role="status">Carregando Pix...</p>}
+    {config !== undefined && <>
+      <span className="finance-status" data-status={shown ? "pago" : "emitir"}>
+        {shown ? "Visível aos alunos" : configured ? "Oculto para os alunos" : "Pix não cadastrado"}
+      </span>
+      {!form && <div className="finance-pix-actions">
+        <button type="button" disabled={busy} onClick={() => {
+          setNotice(""); setForm({ chave: config?.chave || "", nome: config?.nome || "", cidade: config?.cidade || "" });
+        }}>{configured ? "Editar dados do Pix" : "Cadastrar Pix"}</button>
+        {configured && <button type="button" className={shown ? "finance-remove-pix" : ""} disabled={busy} onClick={() => {
+          if (shown && !window.confirm("Retirar o Pix da área do aluno? A chave ficará salva e poderá ser exibida novamente.")) return;
+          save({ visivel: !shown }, shown ? "Pix retirado da área do aluno." : "Pix visível no portal.");
+        }}>{shown ? "Remover Pix do portal" : "Exibir Pix no portal"}</button>}
+      </div>}
+      {form && <form className="finance-pix-form" onSubmit={event => {
+        event.preventDefault();
+        const chave = form.chave.trim();
+        if (!chave) { setError("Informe a chave Pix."); return; }
+        save({ chave, nome: form.nome.trim(), cidade: form.cidade.trim(), visivel: config?.visivel ?? true }, "Dados do Pix salvos.");
+      }}>
+        {[["chave", "Chave Pix"], ["nome", "Nome do titular"], ["cidade", "Cidade"]].map(([key, label]) =>
+          <label key={key}>{label}<input required={key === "chave"} disabled={busy} value={form[key]}
+            onChange={event => setForm(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+        <div className="finance-actions">
+          <button className="finance-primary" type="submit" disabled={busy}>Salvar Pix</button>
+          <button type="button" disabled={busy} onClick={() => { setForm(null); setError(""); }}>Cancelar</button>
+        </div>
+      </form>}
+    </>}
+  </aside>;
 }
 
 function financeOwnedBy(student) {
@@ -167,6 +242,7 @@ function FinanceDocuments({ row, onError }) {
 function FinanceStudent({ student, rows, dark, onReport }) {
   const [plan, setPlan] = React.useState(null);
   const [pix, setPix] = React.useState(null);
+  const [pixVisible, setPixVisible] = React.useState(false);
   const [confirmId, setConfirmId] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
@@ -188,12 +264,28 @@ function FinanceStudent({ student, rows, dark, onReport }) {
     (row.tipo_cobranca === "mensalidade" || row.tipo_cobranca === null));
   const current = monthly.find(row => row.status !== "pago") || monthly[0] ||
     [...sorted].reverse().find(row => row.vencimento >= today && row.status === "pendente");
+  const hasOpenPix = rows.some(row => row.metodo_pagamento === "pix" && row.status === "pendente");
+  React.useEffect(() => {
+    if (!hasOpenPix) return;
+    let active = true;
+    async function check() {
+      const config = await carregarPixConfig(true);
+      if (active) {
+        setPixVisible(Boolean(config?.chave));
+        if (!config?.chave) setPix(null);
+      }
+    }
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => { active = false; document.removeEventListener("visibilitychange", check); };
+  }, [hasOpenPix]);
+
   async function showPix(row) {
     setError("");
     setCopied(false);
     if (pix?.id === row.id) { setPix(null); return; }
     const config = await carregarPixConfig(true);
-    if (!config?.chave) { setError("Os dados do Pix ainda não estão disponíveis. Fale com a Teacher Mari."); return; }
+    if (!config?.chave) { setPixVisible(false); setPix(null); setError("Os dados do Pix ainda não estão disponíveis. Fale com a Teacher Mari."); return; }
     setPix({ id: row.id, ...config });
   }
   async function report(row) {
@@ -217,7 +309,7 @@ function FinanceStudent({ student, rows, dark, onReport }) {
         {row.metodo_pagamento === "boleto" && !row.boleto_path && !row.boleto_url &&
           <p className="finance-note">Boleto disponível em breve.</p>}
         <div className="finance-actions">
-          {row.metodo_pagamento === "pix" &&
+          {row.metodo_pagamento === "pix" && pixVisible &&
             <button type="button" onClick={() => showPix(row)}>{pix?.id === row.id ? "Ocultar dados do Pix" : "Ver dados do Pix"}</button>}
           <button type="button" onClick={() => setConfirmId(row.id)}>Já paguei</button>
         </div>
@@ -499,7 +591,8 @@ function FinancePlanForm({ student, onCancel, onSave }) {
 function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
   const [month, setMonth] = React.useState(() => financeToday().slice(0, 7));
   const [filter, setFilter] = React.useState("all");
-  const [studentId, setStudentId] = React.useState(scopedStudent?.id || "");
+  const [expanded, setExpanded] = React.useState(null);
+  const lateTab = React.useRef(null);
   const [version, setVersion] = React.useState(0);
   const [loaded, setLoaded] = React.useState(null);
   const [form, setForm] = React.useState(null);
@@ -507,12 +600,15 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
   const [error, setError] = React.useState("");
   const [statusMessage, setStatusMessage] = React.useState("");
 
-  const student = scopedStudent || students.find(item => item.id === studentId);
   const today = financeToday();
   const year = month.slice(0, 4);
   const loadKey = [year, version, scopedStudent?.id, scopedStudent?.turma_id].join(":");
   const loading = loaded?.key !== loadKey;
   const rows = loading ? [] : loaded.rows || [];
+  const editing = Boolean(form);
+  React.useEffect(() => {
+    if (editing) document.querySelector(".finance-admin > form")?.scrollIntoView({ block: "nearest" });
+  }, [editing]);
 
   React.useEffect(() => {
     let active = true;
@@ -547,13 +643,6 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
     setStatusMessage("Cobrança salva.");
   }
 
-  function rowName(row) {
-    if (row.student_id) return students.find(item => item.id === row.student_id)?.nome ||
-      (scopedStudent?.id === row.student_id ? scopedStudent.nome : "Aluno");
-    const names = students.filter(item => item.turma_id === row.turma_id).map(item => item.nome);
-    return (names.length ? names.join(" + ") : scopedStudent?.nome || "Turma") + " (cobrança da turma)";
-  }
-
   async function changeRow(row, action) {
     if (action === "recusar" && !window.confirm("Recusar o pagamento informado e reabrir esta cobrança?")) return;
     if (action === "excluir" && !window.confirm("Excluir esta cobrança? Essa ação não pode ser desfeita.")) return;
@@ -582,11 +671,9 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
     }
   }
 
-  const studentRows = rows.filter(row => !student ||
-    (row.student_id ? row.student_id === student.id : !!student.turma_id && row.turma_id === student.turma_id));
   const rowsByMonth = new Map();
   const cashByMonth = new Map();
-  for (const row of studentRows) {
+  for (const row of rows) {
     const period = financePeriod(row);
     if (!rowsByMonth.has(period)) rowsByMonth.set(period, []);
     rowsByMonth.get(period).push(row);
@@ -600,82 +687,136 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
     const period = year + "-" + String(index + 1).padStart(2, "0");
     return [period, financeTotals(rowsByMonth.get(period) || [], cashByMonth.get(period) || [], today)];
   }));
-  const filtered = (rowsByMonth.get(month) || []).filter(row => filter === "all" || financeStatus(row, today) === filter)
-    .sort((a, b) => a.vencimento.localeCompare(b.vencimento) || rowName(a).localeCompare(rowName(b), "pt-BR"));
+  const directory = scopedStudent ? [scopedStudent] : students;
+  const entries = new Map(directory.map(item => [item.id, { id: item.id, name: item.nome, person: item, charges: [] }]));
+  const byClass = new Map();
+  for (const entry of entries.values()) {
+    const classId = entry.person.turma_id;
+    if (!classId) continue;
+    if (!byClass.has(classId)) byClass.set(classId, []);
+    byClass.get(classId).push(entry);
+  }
+  for (const row of rowsByMonth.get(month) || []) {
+    const attached = row.student_id ? [entries.get(row.student_id)].filter(Boolean) : byClass.get(row.turma_id) || [];
+    if (attached.length) {
+      attached.forEach(entry => entry.charges.push(row));
+    } else {
+      const id = "charge-" + row.id;
+      entries.set(id, { id, name: row.student_id ? "Aluno não localizado" : "Turma sem aluno vinculado", charges: [row] });
+    }
+  }
+  const missingBoleto = row => row.status !== "pago" && row.metodo_pagamento === "boleto" && !row.boleto_path && !row.boleto_url;
+  const shown = [...entries.values()].map(entry => {
+    const charges = entry.charges
+      .filter(row => filter === "all" || (filter === "late" ? financeStatus(row, today) === "vencido" : missingBoleto(row)))
+      .sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+    return { ...entry, charges };
+  }).filter(entry => filter === "all" || entry.charges.length)
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const countLabel = {
+    all: count => count === 1 ? "1 aluno" : `${count} alunos`,
+    late: count => count === 1 ? "1 aluno com cobrança em atraso" : `${count} alunos com cobrança em atraso`,
+    boleto: count => count === 1 ? "1 aluno sem boleto" : `${count} alunos sem boleto`,
+  };
 
   function selectMonth(period) {
     if (!period || !/^\d{4}-\d{2}$/.test(period)) return;
     setMonth(period);
+    setExpanded(null);
     setForm(null);
     setError("");
     setStatusMessage("");
   }
 
+  function selectFilter(next) {
+    setFilter(next);
+    setExpanded(null);
+    setStatusMessage("");
+  }
+
+  function edit(entry, type, row) {
+    setStatusMessage("");
+    setForm({ type, row, student: entry.person });
+  }
+
   return <section className="finance finance-admin" data-dark={dark}>
-    <h2>Financeiro</h2>
+    <div className="finance-admin-title">
+      <h2>Financeiro</h2>
+      <label className="finance-period">Mês de referência<input type="month" disabled={!!form || busy} value={month}
+        onChange={event => selectMonth(event.target.value)} /></label>
+    </div>
     {error && <p role="alert">{error} <button type="button" onClick={refresh}>Atualizar</button></p>}
     {statusMessage && <p role="status">{statusMessage}</p>}
-    <div className="finance-admin-tools">
-      <div className="finance-admin-filters">
-        <label>Mês de referência<input type="month" disabled={!!form || busy} value={month} onChange={e => selectMonth(e.target.value)} /></label>
-        {!scopedStudent && <label>Aluno<select disabled={!!form || busy} value={studentId} onChange={e => { setStudentId(e.target.value); setForm(null); }}>
-          <option value="">Todos os alunos</option>
-          {students.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
-        </select></label>}
-      </div>
-      <div className="finance-actions">
-        <button type="button" disabled={!student || busy || !!form} className="finance-primary" onClick={() => { setStatusMessage(""); setForm({ type: "charge" }); }}>Nova cobrança</button>
-        <button type="button" disabled={!student || busy || !!form} onClick={() => { setStatusMessage(""); setForm({ type: "plan" }); }}>Editar plano do aluno</button>
-      </div>
-      {!student && <p className="finance-note">Selecione um aluno para usar Nova cobrança ou Editar plano.</p>}
+    {loading && <p role="status">Carregando financeiro...</p>}
+    {!loading && loaded.rows && <FinanceAdminSummary month={month} totals={totalsByMonth[month]} onOverdue={() => {
+      selectFilter("late");
+      requestAnimationFrame(() => lateTab.current?.focus());
+    }} />}
+    <div className={scopedStudent ? "finance-admin-columns finance-admin-scoped" : "finance-admin-columns"}>
+      <section className="finance-ledger" aria-labelledby="finance-ledger-title">
+        <h3 id="finance-ledger-title">{scopedStudent?.nome || "Alunos"}</h3>
+        <div className="finance-filter-tabs" role="group" aria-label="Filtrar alunos">
+          {[["all", "Todos os alunos"], ["late", "Atrasados"], ["boleto", "Sem boleto"]].map(([key, label]) =>
+            <button key={key} type="button" ref={key === "late" ? lateTab : null} aria-pressed={filter === key}
+              onClick={() => selectFilter(key)}>{label}</button>)}
+        </div>
+        {!loading && loaded.rows && <p className="finance-directory-count">{countLabel[filter](shown.filter(entry => entry.person).length)}</p>}
+        {!loading && loaded.rows && shown.length > 0 &&
+          <div className="finance-table-wrap" tabIndex={0} role="region" aria-label="Lista de alunos e cobranças">
+            <table>
+              <thead><tr>
+                <th scope="col">Aluno</th><th scope="col">Vencimento</th><th scope="col">{filter === "late" ? "Valor em atraso" : "Valor"}</th>
+                {filter !== "late" && <th scope="col">Situação</th>}<th scope="col">Ação</th>
+              </tr></thead>
+              <tbody>{shown.map(entry => {
+                const { charges } = entry;
+                const total = charges.reduce((sum, row) => sum + Math.round(Number(row.valor) * 100), 0);
+                const open = expanded === entry.id;
+                const status = filter === "boleto" ? "Sem boleto" : charges.length === 0 ? "Sem cobrança" : `${charges.length} cobranças`;
+                return <React.Fragment key={entry.id}>
+                  <tr>
+                    <th scope="row">{entry.name}</th>
+                    <td className="finance-nowrap">{charges.length ? formatarDataBR(charges[0].vencimento) : "—"}</td>
+                    <td className="finance-nowrap">{charges.length ? financeMoney.format(total / 100) : "—"}</td>
+                    {filter !== "late" && <td>{filter === "all" && charges.length === 1
+                      ? <FinanceStatus row={charges[0]} today={today} /> : status}</td>}
+                    <td><button className="finance-link-button" type="button" aria-expanded={open} onClick={() => setExpanded(open ? null : entry.id)}>
+                      {open ? "Fechar" : charges.length ? "Ver cobrança" : "Abrir aluno"}
+                    </button></td>
+                  </tr>
+                  {open && <tr className="finance-expanded-row"><td colSpan={filter === "late" ? 4 : 5}>
+                    {entry.person && <div className="finance-actions finance-person-actions">
+                      <button type="button" className="finance-primary" disabled={busy || !!form} onClick={() => edit(entry, "charge")}>Nova cobrança</button>
+                      <button type="button" disabled={busy || !!form} onClick={() => edit(entry, "plan")}>Editar plano do aluno</button>
+                    </div>}
+                    {charges.map(row => <div key={row.id} className="finance-detail-charge">
+                      <div className="finance-spread"><strong>{row.mes}</strong><FinanceStatus row={row} today={today} /></div>
+                      <p>{financeMoney.format(row.valor)} · {formatarDataBR(row.vencimento)} · {financeMethods[row.metodo_pagamento]}
+                        {!row.student_id && " · Cobrança da turma"}</p>
+                      <div className="finance-actions">
+                        {row.status !== "pago" && <button type="button" disabled={busy || !!form} className="finance-primary"
+                          onClick={() => changeRow(row, "pago")}>{row.status === "informado" ? "Confirmar pagamento" : "Marcar como pago"}</button>}
+                        <button type="button" disabled={busy || !!form} onClick={() => edit(entry, "charge", row)}>Editar cobrança</button>
+                        {row.status === "informado" && <button type="button" disabled={busy || !!form} onClick={() => changeRow(row, "recusar")}>Recusar pagamento</button>}
+                        <button type="button" disabled={busy || !!form} onClick={() => changeRow(row, "excluir")}>Excluir</button>
+                      </div>
+                      <FinanceDocuments row={row} onError={setError} />
+                    </div>)}
+                  </td></tr>}
+                </React.Fragment>;
+              })}</tbody>
+            </table>
+          </div>}
+      </section>
+      {!scopedStudent && <FinancePixAdmin />}
     </div>
-    {!loading && loaded.rows && <FinanceAdminSummary month={month} totalsByMonth={totalsByMonth} onMonthChange={selectMonth}
-      disableMonthChange={!!form || busy} />}
-    {form?.type === "charge" && <FinanceChargeForm key={form.row?.id || studentId}
-      row={form.row} student={form.row ? form.student : student} month={month} onSave={chargeSaved} onCancel={() => setForm(null)}
+    {form?.type === "charge" && <FinanceChargeForm key={form.row?.id || form.student?.id}
+      row={form.row} student={form.student} month={month} onSave={chargeSaved} onCancel={() => setForm(null)}
       onRefresh={() => { setForm(null); refresh(); }} />}
-    {form?.type === "plan" && <FinancePlanForm key={student.id} student={student} onCancel={() => setForm(null)} onSave={() => {
+    {form?.type === "plan" && <FinancePlanForm key={form.student.id} student={form.student} onCancel={() => setForm(null)} onSave={() => {
       setForm(null); setStatusMessage("Plano salvo.");
     }} />}
-    <section className="finance-ledger" aria-labelledby="finance-ledger-title">
-      <div className="finance-ledger-heading">
-        <h3 id="finance-ledger-title">Cobranças</h3>
-        <label>Situação<select value={filter} onChange={e => setFilter(e.target.value)}>
-          <option value="all">Todas</option>
-          {Object.entries(financeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select></label>
-      </div>
-      {loading && <p role="status">Carregando cobranças...</p>}
-      {!loading && loaded.rows && !filtered.length && <p className="finance-note">Nenhuma cobrança para os filtros escolhidos.</p>}
-      {!!filtered.length && <div className="finance-table-wrap" tabIndex={0} role="region" aria-label="Lista de cobranças">
-        <table>
-          <thead><tr><th scope="col">Aluno e cobrança</th><th scope="col">Vencimento</th><th scope="col">Valor</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
-          <tbody>{filtered.map(row => <tr key={row.id}>
-            <th scope="row"><strong>{rowName(row)}</strong><span>{row.mes} · {financeMethods[row.metodo_pagamento]}</span></th>
-            <td className="finance-nowrap">{formatarDataBR(row.vencimento)}</td>
-            <td className="finance-nowrap">{financeMoney.format(row.valor)}</td>
-            <td><FinanceStatus row={row} today={today} /></td>
-            <td><div className="finance-row-actions">
-              {row.status !== "pago" && <button type="button" disabled={busy || !!form} className="finance-primary"
-                onClick={() => changeRow(row, "pago")}>{row.status === "informado" ? "Confirmar pagamento" : "Marcar como pago"}</button>}
-              <details>
-                <summary aria-label={`Opções de ${rowName(row)} – ${row.mes}`}>Opções</summary>
-                <div className="finance-actions">
-                  <button type="button" disabled={busy || !!form} onClick={e => {
-                    e.currentTarget.closest("details").open = false;
-                    setStatusMessage("");
-                    setForm({ type: "charge", row, student: students.find(item => item.id === row.student_id) || (row.student_id ? student : null) });
-                    requestAnimationFrame(() => document.querySelector(".finance-admin form")?.scrollIntoView({ block: "nearest" }));
-                  }}>Editar</button>
-                  {row.status === "informado" && <button type="button" disabled={busy || !!form} onClick={() => changeRow(row, "recusar")}>Recusar pagamento</button>}
-                  <button type="button" disabled={busy || !!form} onClick={() => changeRow(row, "excluir")}>Excluir</button>
-                </div>
-                <FinanceDocuments row={row} onError={setError} />
-              </details>
-            </div></td>
-          </tr>)}</tbody>
-        </table>
-      </div>}
-    </section>
+    {!loading && loaded.rows && <FinanceAdminHistory month={month} totalsByMonth={totalsByMonth} onMonthChange={selectMonth}
+      disableMonthChange={!!form || busy} />}
   </section>;
 }
