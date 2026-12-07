@@ -1136,6 +1136,7 @@ function GeradorProposta({ students }) {
   const {useState,useEffect}=React, h=React.createElement;
   const [nome,setNome]=useState(""), [manual,setManual]=useState(false), [modalidade,setModalidade]=useState("Individual");
   const [nome2,setNome2]=useState(""), [manual2,setManual2]=useState(false);
+  const [mostrarValorHoraAula,setMostrarValorHoraAula]=useState(false);
   const nomeProposta=modalidade==="Dupla"?[nome.trim(),nome2.trim()].filter(Boolean).join(" e "):nome.trim();
   const normalizarNome=s=>s.trim().toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
   const [periodo,setPeriodo]=useState(12), [inicio,setInicio]=useState(""), [fim,setFim]=useState(""), [dias,setDias]=useState([2,4]);
@@ -1168,6 +1169,8 @@ function GeradorProposta({ students }) {
     return {datas,n,total:totalC/100,mensal:mensalC/100,ultima:ultimaC/100,porAula:datas.length?totalC/100/datas.length:0};
   };
   const meses=mesesEntre(inicio,fim), n=meses.length||periodo, resumo=calcular(fim,n);
+  const tituloProposta="Planejamento de Aulas "+(meses[0]?.getFullYear()??2027);
+  const subtituloProposta=nomeProposta+", seu plano de inglês";
   const valido=Boolean(inicio&&fim&&fim>=inicio&&fim<=fimMaximo&&meses.length);
   const pronto=valido&&ferEstado==="ready";
   const parcelas=meses.map((m,i)=>({data:iso(new Date(m.getFullYear(),m.getMonth(),Math.min(Number(venc)||7,new Date(m.getFullYear(),m.getMonth()+1,0).getDate()),12)),valor:i===n-1?resumo.ultima:resumo.mensal}));
@@ -1175,8 +1178,8 @@ function GeradorProposta({ students }) {
   const trocarInicio=s=>{setInicio(s);setFim(fimPara(s,periodo));setAjustes({})};
   const validar=()=>{let msg=!nome.trim()?"Informe o nome do aluno.":modalidade==="Dupla"&&!nome2.trim()?"Informe o nome do segundo aluno.":modalidade==="Dupla"&&normalizarNome(nome)===normalizarNome(nome2)?"Selecione dois alunos diferentes.":!valido?"Informe um período válido de até 13 meses.":ferEstado!=="ready"?"Aguarde a confirmação dos feriados cadastrados.":!dias.length?"Selecione os dias da semana.":!resumo.datas.length?"Inclua pelo menos uma aula.":!(Number(valor)>0)?"Informe um valor positivo.":!(Number(venc)>=1&&Number(venc)<=28)?"Informe um vencimento entre 1 e 28.":"";
     setErro(msg);return !msg};
-  const salvar=()=>{if(!validar())return;let r={id:Date.now(),nome,nome2:modalidade==="Dupla"?nome2:"",modalidade,periodo:n,inicio,fim,dias,venc,modo,valor,ajustes,mensal:resumo.mensal};let list=[r,...rascunhos];setRascunhos(list);try{sessionStorage.setItem("tml-propostas-rascunhos",JSON.stringify(list))}catch{}setDialog("historico")};
-  const abrirRascunho=r=>{setNome(r.nome);setManual(true);setNome2(r.nome2||"");setManual2(Boolean(r.nome2));setModalidade(r.modalidade);setPeriodo(r.periodo);setInicio(r.inicio);setFim(r.fim);setDias(r.dias);setVenc(r.venc);setModo(r.modo);setValor(r.valor);setAjustes(r.ajustes);setDialog("")};
+  const salvar=()=>{if(!validar())return;let r={id:Date.now(),nome,nome2:modalidade==="Dupla"?nome2:"",modalidade,periodo:n,inicio,fim,dias,venc,modo,valor,ajustes,mostrarValorHoraAula,mensal:resumo.mensal};let list=[r,...rascunhos];setRascunhos(list);try{sessionStorage.setItem("tml-propostas-rascunhos",JSON.stringify(list))}catch{}setDialog("historico")};
+  const abrirRascunho=r=>{setNome(r.nome);setManual(true);setNome2(r.nome2||"");setManual2(Boolean(r.nome2));setModalidade(r.modalidade);setPeriodo(r.periodo);setInicio(r.inicio);setFim(r.fim);setDias(r.dias);setVenc(r.venc);setModo(r.modo);setValor(r.valor);setAjustes(r.ajustes);setMostrarValorHoraAula(r.mostrarValorHoraAula===true);setDialog("")};
   const gerarPDF=()=>{
     if(!validar())return;setGerando(true);
     try{
@@ -1189,8 +1192,8 @@ function GeradorProposta({ students }) {
       const pageCount=1+Math.ceil(meses.length/6);
       const header=page=>{rect(0,0,W,3.2,green);rect(0,282,W,15,green);doc.addImage("data:image/png;base64,"+LOGO_PDF_B64,"PNG",mg,8,25,25);txt(meses[0].getFullYear()+"  •  PLANO "+(n===12?"ANUAL":n===6?"SEMESTRAL":n+" MESES"),W-mg,18,9,green,"bold",{align:"right"});txt("Teacher Mari Lessons",mg,291,9,white);txt(page+" / "+pageCount,W-mg,291,9,white,"normal",{align:"right"})};
       header(1);
-      txt("Proposta de Aulas",mg,40,26,purple,"bold");
-      doc.setFont("Poppins","normal");doc.setFontSize(13);const subtitulo=nomeProposta+", seu plano personalizado";const tamanho=Math.min(13,13*iw/Math.max(iw,doc.getTextWidth(subtitulo)));txt(subtitulo,mg,50,tamanho,green,"normal",{maxWidth:iw});
+      txt(tituloProposta,mg,40,26,purple,"bold");
+      doc.setFont("Poppins","normal");doc.setFontSize(13);const tamanho=Math.min(13,13*iw/Math.max(iw,doc.getTextWidth(subtituloProposta)));txt(subtituloProposta,mg,50,tamanho,green,"normal",{maxWidth:iw});
       rect(mg,58,iw,40,cream,5);
       const half=mg+iw/2;
       txt("PERÍODO DO PLANO",mg+6,67,9,green,"bold");txt(n+" meses",mg+6,75,15,purple,"bold");
@@ -1201,8 +1204,11 @@ function GeradorProposta({ students }) {
       txt(money(resumo.mensal),mg+6,129,30,white,"bold");txt("/ mês",mg+88,129,12,white);
       txt(n+" mensalidades",W-mg-6,122,9,white,"normal",{align:"right"});
       if(resumo.ultima!==resumo.mensal)txt("Última: "+money(resumo.ultima),W-mg-6,130,8,lav,"normal",{align:"right"});
-      const mw=(iw-6)/3;
-      [["AULAS PROGRAMADAS",resumo.datas.length+" aulas"],["VALOR POR AULA",money(resumo.porAula)],["INVESTIMENTO TOTAL",money(resumo.total)]].forEach(([label,val],i)=>{let x=mg+i*(mw+3);rect(x,143,mw,24,pale,3);txt(label,x+4,150,7.3,green,"bold");txt(val,x+4,160,14,purple,"bold")});
+      const indicadores=[["AULAS PROGRAMADAS",resumo.datas.length+" aulas"]];
+      if(mostrarValorHoraAula)indicadores.push(["VALOR HORA-AULA",money(resumo.porAula)]);
+      indicadores.push(["INVESTIMENTO TOTAL",money(resumo.total)]);
+      const gap=3, mw=(iw-gap*(indicadores.length-1))/indicadores.length;
+      indicadores.forEach(([label,val],i)=>{let x=mg+i*(mw+gap);rect(x,143,mw,24,pale,3);txt(label,x+4,150,7.3,green,"bold");txt(val,x+4,160,14,purple,"bold")});
       txt("O investimento é distribuído ao longo do plano, mantendo uma mensalidade fixa, independentemente da quantidade de aulas programadas em cada mês.",mg,174,9,muted,"normal",{maxWidth:iw});
       txt("Calendário de pagamentos",mg,191,15,purple,"bold");
       rect(mg,196,iw,8,green,2);txt("Mensalidade",mg+4,202,9,white,"bold");txt("Vencimento",mg+65,202,9,white,"bold");txt("Valor",W-mg-4,202,9,white,"bold",{align:"right"});
@@ -1240,7 +1246,7 @@ function GeradorProposta({ students }) {
   const tabela=(heads,rows)=>el("table",null,el("thead",null,el("tr",null,...heads.map((x,i)=>el("th",{key:i},x)))),el("tbody",null,...rows.map((r,i)=>el("tr",{key:i},...r.map((x,j)=>el("td",{key:j},x))))));
   let modalContent=null;
   if(dialog==="comparar"){let a=calcular(fimPara(inicio,6),6),b=calcular(fimPara(inicio,12),12);modalContent=[el("h3",null,"Comparação de planos"),tabela(["Indicador","6 meses","12 meses"],[["Aulas",a.datas.length,b.datas.length],["Valor por aula",money(a.porAula),money(b.porAula)],["Mensalidade",money(a.mensal),money(b.mensal)],["Investimento total",money(a.total),money(b.total)]])]}
-  if(dialog==="previa")modalContent=[el("h3",null,"Proposta de Aulas • "+nomeProposta),div("gp-price",el("small",{style:{color:L}},"MENSALIDADE FIXA"),el("strong",null,money(resumo.mensal))),el("p",null,resumo.datas.length+" aulas • "+money(resumo.total)+" de investimento total"),tabela(["Mensalidade","Vencimento","Valor"],parcelas.map((p,i)=>[(i+1)+"ª",br(p.data),money(p.valor)])),btn(gerando?"Gerando PDF…":"Baixar proposta em PDF",gerarPDF,"gp-primary gp-full",gerando)];
+  if(dialog==="previa")modalContent=[el("h3",null,tituloProposta),el("p",null,subtituloProposta),div("gp-price",el("small",{style:{color:L}},"MENSALIDADE FIXA"),el("strong",null,money(resumo.mensal))),el("p",null,resumo.datas.length+" aulas • "+money(resumo.total)+" de investimento total"),mostrarValorHoraAula&&el("p",null,"Valor hora-aula: "+money(resumo.porAula)),tabela(["Mensalidade","Vencimento","Valor"],parcelas.map((p,i)=>[(i+1)+"ª",br(p.data),money(p.valor)])),btn(gerando?"Gerando PDF…":"Baixar proposta em PDF",gerarPDF,"gp-primary gp-full",gerando)];
   if(dialog==="historico")modalContent=[el("h3",null,"Rascunhos desta sessão"),el("small",null,"Armazenados nesta aba; não criam cobranças."),...rascunhos.map(r=>el("div",{key:r.id,style:{marginTop:10,padding:10,background:F,borderRadius:8}},el("p",null,[r.nome,r.modalidade==="Dupla"?r.nome2:""].filter(Boolean).join(" e ")+" • "+r.periodo+" meses • "+money(r.mensal)),btn("Reabrir",()=>abrirRascunho(r)),btn("Duplicar",()=>abrirRascunho(r)))),!rascunhos.length&&el("p",null,"Nenhum rascunho salvo.")];
   return div("tml-prop",el("style",null,css),el("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:15}},div("",el("h2",null,"Nova proposta de aulas"),el("small",null,"Configure o plano personalizado e simule o investimento.")),btn("Histórico de rascunhos",()=>setDialog("historico"))),
   div("gp-grid",div("",
@@ -1255,7 +1261,9 @@ function GeradorProposta({ students }) {
       el("label",{style:{marginTop:12}},"Dias da semana"),div("gp-seg",...diasNomes.map((s,i)=>btn(s.slice(0,3),()=>{let novo=dias.includes(i)?dias.filter(d=>d!==i):[...dias,i];setDias(novo);if(modo==="aula"&&modalidade==="Individual"&&(Number(valor)===90||Number(valor)===85))setValor(novo.length===1?90:85);setAjustes({})},dias.includes(i)?"gp-active":"")))),
     card("2. Investimento e pagamento",el("label",null,"Forma de cálculo"),div("gp-seg",btn("Valor por aula",()=>{if(modo==="aula")return;setModo("aula");setValor(Math.round(resumo.porAula*100)/100||85)},modo==="aula"?"gp-active":""),btn("Mensalidade desejada",()=>{if(modo==="mensal")return;setModo("mensal");setValor(resumo.mensal)},modo==="mensal"?"gp-active":"")),div("gp-fields",field(modo==="aula"?"Valor por aula (R$)":"Mensalidade (R$)",input("number",valor,setValor,{min:0,step:.01})),field("Dia de vencimento",input("number",venc,setVenc,{min:1,max:28})))),
     card("3. Calendário de aulas",el("small",null,ferEstado==="loading"?"Carregando feriados e recessos…":ferEstado==="error"?"Não foi possível consultar os feriados. Altere a data para tentar novamente.":!valido?"Informe as datas de início e término.":"Clique nas datas para incluir ou excluir aulas."),valido&&div("gp-calendar",...calendar),el("p",{style:{fontSize:11,color:M}},"● Verde: aulas programadas  •  Rosa: feriados/recessos  •  Laranja: aulas extras"),btn("Restaurar calendário padrão",()=>setAjustes({}),"gp-full"))
-  ),div("gp-summary",card("Resumo da proposta",el("small",null,(nomeProposta||"Aluno")+" • "+modalidade+" • "+n+" meses"),div("gp-price",el("small",{style:{color:L}},"MENSALIDADE ESTIMADA"),el("strong",null,pronto?money(resumo.mensal):"—"),el("small",{style:{color:L}},n+" mensalidades"+(resumo.ultima!==resumo.mensal?" • última: "+money(resumo.ultima):""))),div("gp-stats",div("",el("small",null,"Aulas programadas"),el("strong",null,pronto?resumo.datas.length:"—")),div("",el("small",null,"Valor por aula"),el("strong",null,pronto?money(resumo.porAula):"—"))),el("p",{style:{display:"flex",justifyContent:"space-between",padding:"14px 0",fontWeight:700}},"Investimento total",el("span",null,pronto?money(resumo.total):"—")),btn("Comparar 6 e 12 meses",()=>{if(validar())setDialog("comparar")},"gp-full",!pronto),btn("Visualizar proposta",()=>{if(validar())setDialog("previa")},"gp-primary gp-full",!pronto),btn("Baixar proposta em PDF",gerarPDF,"gp-full",!pronto||gerando),btn("Salvar rascunho",salvar,"gp-full",!pronto),erro&&el("p",{style:{color:"#a53434",fontSize:12}},erro)),card("PDF oficial TML",el("small",null,"Proposta de Aulas • mensalidade, pagamentos e calendário personalizado.")))),
+  ),div("gp-summary",card("Resumo da proposta",el("small",null,(nomeProposta||"Aluno")+" • "+modalidade+" • "+n+" meses"),div("gp-price",el("small",{style:{color:L}},"MENSALIDADE ESTIMADA"),el("strong",null,pronto?money(resumo.mensal):"—"),el("small",{style:{color:L}},n+" mensalidades"+(resumo.ultima!==resumo.mensal?" • última: "+money(resumo.ultima):""))),div("gp-stats",div("",el("small",null,"Aulas programadas"),el("strong",null,pronto?resumo.datas.length:"—")),div("",el("small",null,"Valor por aula"),el("strong",null,pronto?money(resumo.porAula):"—"))),el("p",{style:{display:"flex",justifyContent:"space-between",padding:"14px 0",fontWeight:700}},"Investimento total",el("span",null,pronto?money(resumo.total):"—")),btn("Comparar 6 e 12 meses",()=>{if(validar())setDialog("comparar")},"gp-full",!pronto),btn("Visualizar proposta",()=>{if(validar())setDialog("previa")},"gp-primary gp-full",!pronto),btn("Baixar proposta em PDF",gerarPDF,"gp-full",!pronto||gerando),btn("Salvar rascunho",salvar,"gp-full",!pronto),erro&&el("p",{style:{color:"#a53434",fontSize:12}},erro)),card("PDF oficial TML",el("label",{style:{display:"flex",alignItems:"center",gap:8,cursor:"pointer"}},
+    el("input",{type:"checkbox",checked:mostrarValorHoraAula,onChange:e=>setMostrarValorHoraAula(e.target.checked),style:{width:"auto",accentColor:G}}),
+    "Mostrar valor hora-aula no PDF")))),
   dialog&&el("div",{className:"gp-modal",role:"dialog","aria-modal":true},el("div",null,el("div",{style:{textAlign:"right"}},btn("Fechar",()=>setDialog(""))),...modalContent)));
 }
 
