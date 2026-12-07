@@ -6,6 +6,7 @@
 <title>StudentHub — Teacher Mari Lessons</title>
 <link rel="icon" type="image/png" href="icon-studenthub-192.png">
 <link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="financeiro.css">
 <link rel="apple-touch-icon" href="icon-studenthub-512.png">
 <meta name="theme-color" content="#1D1050">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -61,6 +62,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 </head>
 <body>
 <div id="root"></div>
+<script type="text/babel" src="financeiro.js"></script>
 <script type="text/babel">
 const { useState } = React;
 
@@ -1982,12 +1984,21 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
     });
 
     // Cobranças em aberto (não pagas, vencimento no passado) — lista detalhada
-    const { data: billingData } = await supabase.from("billing").select("*").neq("status", "pago");
+    const billingData = await lerPaginasHub("billing", query => query.neq("status", "pago")).catch(error => {
+      console.error(error);
+      return [];
+    });
+    const infoCobranca = (row) => {
+      if (!row.student_id) return infoTurma(row.turma_id);
+      const aluno = todosAlunos.find(item => item.id === row.student_id);
+      return { nomes: aluno?.nome, representante: aluno || null, modalidade: aluno?.turmas?.modalidade };
+    };
+
     // Pagamentos informados pelo aluno ("Já paguei") aguardando conferência
     setPagamentosAConfirmar((billingData || [])
       .filter((b) => b.status === "informado")
       .map((b) => {
-        const info = infoTurma(b.turma_id);
+        const info = infoCobranca(b);
         return {
           rowId: b.id,
           turma_id: b.turma_id,
@@ -2006,7 +2017,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
       .filter((b) => b.status !== "informado")
       .filter((b) => b.vencimento && b.vencimento < hojeISO)
       .map((b) => {
-        const info = infoTurma(b.turma_id);
+        const info = infoCobranca(b);
         const diasAtraso = Math.floor((new Date(hojeISO + "T00:00:00") - new Date(b.vencimento + "T00:00:00")) / 86400000);
         return {
           rowId: b.id,
@@ -2410,6 +2421,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
           {[
             { id: "visao", label: "Visão geral", grupo: "Gestão" },
             { id: "alunos", label: "Alunos e turmas", badge: null },
+            { id: "financeiro", label: "Financeiro" },
             { id: "aulasHoje", label: "📅 Aulas de Hoje", badge: aulasHoje.filter(a => { const [h,m]=(a.horario||"00:00").split(":").map(Number); return (new Date().getHours()*60+new Date().getMinutes())>h*60+m && a.status==="agendada"; }).length || null },
             { id: "calendario", label: "📆 Calendário" },
             { id: "practiceHub", label: "🎮 Practice Hub", grupo: "Pedagógico" },
@@ -2727,6 +2739,9 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
         {erroCargaAlunos && <p role="alert" style={{background:"#fff",padding:16,color:"#A52222"}}>{erroCargaAlunos}</p>}
         {carregando && <p role="status">Carregando alunos...</p>}
         {abaAdmin === "alunos" && <DiretorioHub students={todosAlunos} buscar={buscaTurma} abrir={onSelectStudent} atualizar={carregarAlunos} />}
+        {abaAdmin === "financeiro" && <FinanceAdmin students={todosAlunos}
+          onChanged={() => carregarDashboardAdmin().catch(console.error)} />}
+
         {(abaAdmin === "alunos" || abaAdmin === "visao") && (
         <React.Fragment>
         {abaAdmin === "visao" && <section className="hub-directory"><h2>Visão geral</h2><p>{students.length} alunos ativos · {aulasHoje.length} aulas hoje · {reposicoesPendentesLista.length} reposições pendentes</p><button onClick={()=>setAbaAdmin("aulasHoje")}>Aulas de hoje</button> <button onClick={()=>setAbaAdmin("alunos")}>Alunos e turmas</button></section>}
@@ -2774,7 +2789,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               {pagamentosAConfirmar.map((p) => (
                 <div key={p.rowId} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", padding: "10px 12px", borderRadius: "10px", background: `${palette.lightGreen}55` }}>
-                  <div onClick={() => p.representante && onSelectStudent(p.representante)} style={{ flex: "1 1 200px", minWidth: 0, cursor: p.representante ? "pointer" : "default" }}>
+                  <div onClick={() => p.representante && onSelectStudent(p.representante, "cobranca")} style={{ flex: "1 1 200px", minWidth: 0, cursor: p.representante ? "pointer" : "default" }}>
                     <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: palette.purple }}>{p.nomes}</p>
                     <p style={{ margin: "2px 0 0 0", fontSize: "11px", color: `${palette.purple}99` }}>
                       {p.mes} · {p.valor} · {p.metodo}{p.informadoEm ? ` · informado em ${p.informadoEm}` : ""}
@@ -2959,7 +2974,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 {cobrancasAbertoLista.map((c) => (
-                  <button key={c.rowId} onClick={() => { setModalAberto(null); if (c.representante) onSelectStudent(c.representante); }}
+                  <button key={c.rowId} onClick={() => { setModalAberto(null); if (c.representante) onSelectStudent(c.representante, "cobranca"); }}
                     style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderRadius: "10px", background: "#FCF0F0", border: "1px solid #F7C1C1", cursor: c.representante ? "pointer" : "default", width: "100%", textAlign: "left", fontFamily: "'Poppins', sans-serif", gap: "10px" }}>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: palette.purple }}>{c.nomes}</p>
@@ -3187,9 +3202,9 @@ function IframeAltoAutomatico({ src, title, alturaMinima, alturaPadrao, alturaMa
   );
 }
 
-function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, onStudentUpdated }) {
+function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, onStudentUpdated, initialTab }) {
   const { useEffect } = React;
-  const [active, setActive] = useState("home");
+  const [active, setActive] = useState(initialTab || "home");
   const [dark, setDark] = useState(false);
   const [mesAtual, setMesAtual] = useState(() => new Date().getMonth());
   const [anoAtual, setAnoAtual] = useState(() => new Date().getFullYear());
@@ -3207,16 +3222,6 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   const [novoMaterialAula, setNovoMaterialAula] = useState({ titulo: "", url: "" });
   const [novoEmbed, setNovoEmbed] = useState({ titulo: "", url: "" });
   const [cobranca, setCobranca] = useState([]);
-  const [editandoCobrancaId, setEditandoCobrancaId] = useState(null);
-  const [rascunhoCobranca, setRascunhoCobranca] = useState({ mes: "", valor: "", vencimento: "", metodo: "boleto" });
-  const [mostrarNovaCobranca, setMostrarNovaCobranca] = useState(false);
-  const [novaCobranca, setNovaCobranca] = useState({ mes: "", valor: "", vencimento: "", metodo: "boleto" });
-  const [pixCopiadoId, setPixCopiadoId] = useState(null);
-  const [pixConfig, setPixConfig] = useState(null);
-  const [informandoId, setInformandoId] = useState(null);
-  const [enviandoInforme, setEnviandoInforme] = useState(false);
-  React.useEffect(() => { carregarPixConfig(true).then(setPixConfig); }, []);
-  const [novaCobrancaBoleto, setNovaCobrancaBoleto] = useState(null);
   const [diaSelecionado, setDiaSelecionado] = useState(null);
   const [feriadoPopup, setFeriadoPopup] = useState(null); // { dia, motivo }
   const [rascunho, setRascunho] = useState({ status: "realizada" });
@@ -3483,16 +3488,9 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
       (homeworkStatusData || []).forEach((h) => { hwObj[h.lesson_record_id] = h.concluido; });
       setHomeworkStatus(hwObj);
 
-      const { data: billingData, error: erroCobrancas } = await supabase
-        .from("billing").select("*").or(`turma_id.eq.${turmaId},student_id.eq.${studentId}`).order("vencimento", { ascending: true });
-      if (erroCobrancas) throw erroCobrancas;
+      const billingData = await lerPaginasHub("billing", query => query.or(financeOwnedBy(student)));
       if (!ativo) return;
-      setCobranca((billingData || []).map((b) => ({
-        mes: b.mes, valor: `R$ ${Number(b.valor).toFixed(2).replace(".", ",")}`, status: b.status,
-        vencimento: new Date(b.vencimento + "T00:00:00").toLocaleDateString("pt-BR"), vencimentoISO: b.vencimento, boletoUrl: b.boleto_url, rowId: b.id,
-        metodo: b.metodo_pagamento === "pix" ? "pix" : "boleto", valorNum: Number(b.valor),
-        comprovantePath: b.comprovante_path || null, recusadoEm: b.recusado_em || null,
-      })));
+      setCobranca(billingData);
 
       setCarregandoDados(false);
     }
@@ -3511,27 +3509,6 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, []);
-
-  const anexarBoleto = async (index, file) => {
-    const registro = typeof index === "string"
-      ? cobranca.find((c) => c.rowId === index)
-      : cobranca[index];
-    if (!registro) return;
-    // Supabase Storage não aceita acentos, espaços, parênteses e outros caracteres especiais na key
-    // Normaliza (remove acentos), troca espaços/símbolos por _, e mantém só ASCII seguro
-    const nomeSanitizado = file.name
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "") // tira os acentos
-      .replace(/[^a-zA-Z0-9._-]/g, "_") // qualquer caractere fora do seguro vira _
-      .replace(/_+/g, "_"); // colapsa múltiplos _ seguidos
-    const caminho = `${turmaId}/${registro.rowId}-${nomeSanitizado}`;
-    const { error: erroUpload } = await supabase.storage.from("boletos").upload(caminho, file, { upsert: true });
-    if (erroUpload) { alert("Erro ao subir boleto: " + erroUpload.message); return; }
-    const { data: urlData } = supabase.storage.from("boletos").getPublicUrl(caminho);
-    await supabase.from("billing").update({ boleto_url: urlData.publicUrl }).eq("id", registro.rowId);
-    // Mostra o nome original pra Mari (com acentos), mas guarda internamente o sanitizado
-    setCobranca((prev) => prev.map((c) => (c.rowId === registro.rowId ? { ...c, boletoUrl: urlData.publicUrl, nomeArquivo: file.name } : c)));
-  };
 
   const [novoDiaMover, setNovoDiaMover] = useState("");
   const [novoHorarioMover, setNovoHorarioMover] = useState("");
@@ -4297,158 +4274,21 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   const textSecondary = dark ? `${palette.lavender}CC` : `${palette.purple}99`;
   // Pro aluno, "informado" (clicou em Já paguei) já conta como pago. Pra admin, só "pago".
   const quitada = (c) => c.status === "pago" || (role !== "admin" && c.status === "informado");
-  const cobrancaRecusada = role !== "admin" && cobranca.find((c) => c.status === "pendente" && c.recusadoEm);
+  const cobrancaRecusada = role !== "admin" && cobranca.find((c) => c.status === "pendente" && c.recusado_em);
 
   const cobrancaVencida = cobranca
     .filter((c) => !quitada(c))
-    .map((c) => ({ ...c, diasParaVencer: Math.ceil((new Date(c.vencimentoISO + "T00:00:00") - new Date(new Date().toDateString())) / 86400000) }))
+    .map((c) => ({ ...c, diasParaVencer: Math.ceil((Date.parse(c.vencimento) - Date.parse(financeToday())) / 86400000) }))
     .filter((c) => c.diasParaVencer < 0)
     .sort((a, b) => a.diasParaVencer - b.diasParaVencer)[0];
 
   const cobrancaProxima = !cobrancaVencida && cobranca
     .filter((c) => !quitada(c))
-    .map((c) => ({ ...c, diasParaVencer: Math.ceil((new Date(c.vencimentoISO + "T00:00:00") - new Date(new Date().toDateString())) / 86400000) }))
+    .map((c) => ({ ...c, diasParaVencer: Math.ceil((Date.parse(c.vencimento) - Date.parse(financeToday())) / 86400000) }))
     .filter((c) => c.diasParaVencer >= 0 && c.diasParaVencer <= 2)
     .sort((a, b) => a.diasParaVencer - b.diasParaVencer)[0];
 
-  const marcarComoPago = async (rowId) => {
-    const { error } = await supabase.from("billing").update({ status: "pago", recusado_em: null }).eq("id", rowId);
-    if (error) { alert("Erro ao marcar como pago: " + error.message); return; }
-    setCobranca((prev) => prev.map((c) => (c.rowId === rowId ? { ...c, status: "pago", recusadoEm: null } : c)));
-  };
 
-  const marcarComoPendente = async (rowId) => {
-    const { error } = await supabase.from("billing").update({ status: "pendente", recusado_em: null, informado_em: null }).eq("id", rowId);
-    if (error) { alert("Erro ao marcar como pendente: " + error.message); return; }
-    setCobranca((prev) => prev.map((c) => (c.rowId === rowId ? { ...c, status: "pendente", recusadoEm: null } : c)));
-  };
-
-  // Admin recusa um "Já paguei": volta pra pendente e o aluno vê um aviso
-  const recusarPagamento = async (c) => {
-    if (!window.confirm(`Recusar o pagamento de ${c.mes}? A cobrança volta pra pendente e o aluno recebe um aviso.`)) return;
-    const agora = new Date().toISOString();
-    const { error } = await supabase.from("billing")
-      .update({ status: "pendente", recusado_em: agora, informado_em: null, comprovante_path: null })
-      .eq("id", c.rowId);
-    if (error) { alert("Erro ao recusar: " + error.message); return; }
-    if (c.comprovantePath) await supabase.storage.from("comprovantes").remove([c.comprovantePath]);
-    setCobranca((prev) => prev.map((x) => (x.rowId === c.rowId ? { ...x, status: "pendente", recusadoEm: agora, comprovantePath: null } : x)));
-  };
-
-  // Aluno clica em "Já paguei"
-  const informarPagamento = async (c) => {
-    setEnviandoInforme(true);
-    const caminho = null;
-    const { error } = await supabase.rpc("informar_pagamento", { p_billing_id: c.rowId, p_comprovante_path: caminho });
-    setEnviandoInforme(false);
-    if (error) { alert("Não consegui registrar o pagamento: " + error.message); return; }
-    setCobranca((prev) => prev.map((x) => (x.rowId === c.rowId ? { ...x, status: "informado", recusadoEm: null, comprovantePath: caminho || x.comprovantePath } : x)));
-    setInformandoId(null);
-  };
-
-  const abrirEdicaoCobranca = (c) => {
-    setEditandoCobrancaId(c.rowId);
-    // Converte "R$ 250,00" de volta para número editável (250.00)
-    const valorNumerico = c.valor.replace(/[^\d,]/g, "").replace(",", ".");
-    setRascunhoCobranca({ mes: c.mes, valor: valorNumerico, vencimento: c.vencimentoISO, metodo: c.metodo || "boleto" });
-  };
-
-  const salvarEdicaoCobranca = async (rowId) => {
-    const valorNum = parseFloat(rascunhoCobranca.valor.replace(",", "."));
-    if (!rascunhoCobranca.mes || isNaN(valorNum) || valorNum <= 0 || !rascunhoCobranca.vencimento) {
-      alert("Preencha mês, valor (maior que zero) e vencimento.");
-      return;
-    }
-    const { error } = await supabase.from("billing")
-      .update({ mes: rascunhoCobranca.mes, valor: valorNum, vencimento: rascunhoCobranca.vencimento, metodo_pagamento: rascunhoCobranca.metodo })
-      .eq("id", rowId);
-    if (error) { alert("Erro ao salvar: " + error.message); return; }
-    setCobranca((prev) => prev.map((c) => (c.rowId === rowId ? {
-      ...c,
-      mes: rascunhoCobranca.mes,
-      valor: `R$ ${valorNum.toFixed(2).replace(".", ",")}`,
-      vencimento: new Date(rascunhoCobranca.vencimento + "T00:00:00").toLocaleDateString("pt-BR"),
-      vencimentoISO: rascunhoCobranca.vencimento,
-      metodo: rascunhoCobranca.metodo,
-      valorNum,
-    } : c)));
-    setEditandoCobrancaId(null);
-  };
-
-  const excluirCobranca = async (c) => {
-    const confirmar = window.confirm(`Excluir a cobrança de ${c.mes} (${c.valor})? Essa ação não pode ser desfeita.`);
-    if (!confirmar) return;
-    if (c.comprovantePath) await supabase.storage.from("comprovantes").remove([c.comprovantePath]);
-    // Se tinha boleto anexado, apaga do storage também pra não deixar arquivo órfão
-    if (c.boletoUrl) {
-      const parts = c.boletoUrl.split("/boletos/");
-      if (parts[1]) await supabase.storage.from("boletos").remove([decodeURIComponent(parts[1])]);
-    }
-    const { error } = await supabase.from("billing").delete().eq("id", c.rowId);
-    if (error) { alert("Erro ao excluir: " + error.message); return; }
-    setCobranca((prev) => prev.filter((row) => row.rowId !== c.rowId));
-  };
-
-  const criarCobranca = async () => {
-    const valorNum = parseFloat(novaCobranca.valor.replace(",", "."));
-    if (!novaCobranca.mes || isNaN(valorNum) || valorNum <= 0 || !novaCobranca.vencimento) {
-      alert("Preencha mês, valor (maior que zero) e vencimento.");
-      return;
-    }
-    const { data, error } = await supabase.from("billing")
-      .insert({ turma_id: turmaId, mes: novaCobranca.mes, valor: valorNum, vencimento: novaCobranca.vencimento, status: "pendente", metodo_pagamento: novaCobranca.metodo })
-      .select().single();
-    if (error) { alert("Erro ao criar cobrança: " + error.message); return; }
-
-    let boletoUrl = null;
-    let nomeArquivo = null;
-    if (novaCobrancaBoleto && novaCobranca.metodo === "boleto") {
-      const file = novaCobrancaBoleto;
-      const caminho = `${turmaId}/${data.id}_${file.name.replace(/\s+/g, "_")}`;
-      const { error: erroUpload } = await supabase.storage.from("boletos").upload(caminho, file, { upsert: true });
-      if (erroUpload) {
-        alert("Cobrança criada, mas erro ao subir boleto: " + erroUpload.message);
-      } else {
-        const { data: urlData } = supabase.storage.from("boletos").getPublicUrl(caminho);
-        boletoUrl = urlData.publicUrl;
-        nomeArquivo = file.name;
-        await supabase.from("billing").update({ boleto_url: boletoUrl }).eq("id", data.id);
-      }
-    }
-
-    const nova = {
-      mes: data.mes,
-      valor: `R$ ${Number(data.valor).toFixed(2).replace(".", ",")}`,
-      status: data.status,
-      vencimento: new Date(data.vencimento + "T00:00:00").toLocaleDateString("pt-BR"),
-      vencimentoISO: data.vencimento,
-      boletoUrl,
-      nomeArquivo,
-      rowId: data.id,
-      metodo: data.metodo_pagamento === "pix" ? "pix" : "boleto",
-      valorNum: Number(data.valor),
-    };
-    setCobranca((prev) => [...prev, nova].sort((a, b) => a.vencimentoISO.localeCompare(b.vencimentoISO)));
-    setNovaCobranca({ mes: "", valor: "", vencimento: "", metodo: "boleto" });
-    setNovaCobrancaBoleto(null);
-    setMostrarNovaCobranca(false);
-  };
-
-  const copiarPix = async (c) => {
-    let cfg = pixConfig;
-    if (!cfg) { cfg = await carregarPixConfig(true); setPixConfig(cfg); }
-    const codigo = cfg && cfg.chave ? cfg.chave.trim() : "";
-    if (!codigo) {
-      alert(role === "admin"
-        ? "Cadastre sua chave Pix no card \"⚡ Minha chave Pix\" do painel inicial."
-        : "A chave Pix ainda não foi configurada. Fale com a Teacher Mari.");
-      return;
-    }
-    const ok = await copiarTexto(codigo);
-    if (!ok) { window.prompt("Copie a chave Pix abaixo:", codigo); return; }
-    setPixCopiadoId(c.rowId);
-    setTimeout(() => setPixCopiadoId((id) => (id === c.rowId ? null : id)), 2500);
-  };
   const reposicoesPendentes = Object.entries(aulas)
     .filter(([, r]) => typeof r === "object" && r.status === "aRepor" && r.prazo_reposicao)
     .map(([chave, r]) => ({ chave, prazo: r.prazo_reposicao }));
@@ -4949,8 +4789,8 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
         {cobrancaProxima && (!turma || turma.modalidade !== "grupo") && (() => {
           const d = cobrancaProxima.diasParaVencer;
           const texto = d === 0
-            ? `Sua mensalidade de ${cobrancaProxima.mes} vence HOJE (${cobrancaProxima.vencimento}). Fique em dia!`
-            : `Sua mensalidade de ${cobrancaProxima.mes} vence em ${d === 1 ? "1 dia" : `${d} dias`} (${cobrancaProxima.vencimento}). ${cobrancaProxima.metodo === "pix" ? "Copie a chave Pix na aba financeiro." : "Baixe seu boleto na aba financeiro."}`;
+            ? `Sua cobrança (${cobrancaProxima.mes}) vence HOJE (${formatarDataBR(cobrancaProxima.vencimento)}). Fique em dia!`
+            : `Sua cobrança (${cobrancaProxima.mes}) vence em ${d === 1 ? "1 dia" : `${d} dias`} (${formatarDataBR(cobrancaProxima.vencimento)}). ${cobrancaProxima.metodo_pagamento === "pix" ? "Copie a chave Pix na aba financeiro." : "Baixe seu boleto na aba financeiro."}`;
           const bg = d === 0 ? `${palette.orange}22` : `${palette.lavender}33`;
           const border = d === 0 ? `1px solid ${palette.orange}` : `1px solid ${palette.lavender}`;
           return (
@@ -5838,278 +5678,14 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
             </div>
           )}
 
-          {active === "cobranca" && (
-            <div>
-              {role === "admin" && (
-                <div style={{ marginBottom: "16px" }}>
-                  <button onClick={() => setMostrarNovaCobranca(!mostrarNovaCobranca)}
-                    style={{ padding: "9px 16px", borderRadius: "8px", border: "none", cursor: "pointer", fontSize: "13px", fontWeight: 600, background: palette.orange, color: "#FFF" }}>
-                    {mostrarNovaCobranca ? "Fechar" : "+ Nova cobrança"}
-                  </button>
-                  {mostrarNovaCobranca && (
-                    <div style={{ marginTop: "12px", padding: "14px 16px", borderRadius: "12px", background: dark ? "#3A2B7A" : palette.cream, maxWidth: "460px" }}>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Mês / referência</label>
-                      <input type="text" value={novaCobranca.mes} onChange={(e) => setNovaCobranca((n) => ({ ...n, mes: e.target.value }))}
-                        placeholder={`Ex: Janeiro ${new Date().getFullYear()}`}
-                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "10px" }} />
-
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Valor (R$)</label>
-                      <input type="text" inputMode="decimal" value={novaCobranca.valor} onChange={(e) => setNovaCobranca((n) => ({ ...n, valor: e.target.value }))}
-                        placeholder="Ex: 250,00"
-                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "10px" }} />
-
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Vencimento</label>
-                      <input type="date" value={novaCobranca.vencimento} onChange={(e) => setNovaCobranca((n) => ({ ...n, vencimento: e.target.value }))}
-                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "10px" }} />
-
-<label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Forma de pagamento</label>
-                      <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
-                        {[["boleto", "📄 Boleto"], ["pix", "⚡ Pix"]].map(([valor, rotulo]) => {
-                          const sel = novaCobranca.metodo === valor;
-                          return (
-                            <button key={valor} type="button" onClick={() => setNovaCobranca((n) => ({ ...n, metodo: valor }))}
-                              style={{ flex: 1, padding: "9px 12px", borderRadius: "8px", cursor: "pointer", fontSize: "13px", fontWeight: 600, fontFamily: "'Poppins', sans-serif",
-                                border: sel ? `2px solid ${palette.purple}` : `1px solid ${palette.lavender}55`,
-                                background: sel ? palette.purple : (dark ? "#2A1D66" : "#FFF"),
-                                color: sel ? "#FFF" : (dark ? "#FFF" : palette.purple) }}>
-                              {rotulo}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {novaCobranca.metodo === "boleto" ? (
-                      <React.Fragment>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Boleto (opcional)</label>
-                      <label style={{ display: "flex", alignItems: "center", gap: "10px", padding: "9px 12px", borderRadius: "8px", border: `1px dashed ${palette.lavender}99`, cursor: "pointer", marginBottom: "14px", background: dark ? "#2A1D66" : "#FFF" }}>
-                        <span style={{ fontSize: "13px", color: novaCobrancaBoleto ? palette.green : (dark ? "#FFF" : `${palette.purple}88`) }}>
-                          {novaCobrancaBoleto ? `📎 ${novaCobrancaBoleto.name}` : "Clique para anexar boleto (PDF ou imagem)"}
-                        </span>
-                        <input type="file" accept="application/pdf,image/*" style={{ display: "none" }}
-                          onChange={(e) => setNovaCobrancaBoleto(e.target.files[0] || null)} />
-                      </label>
-                      </React.Fragment>
-                      ) : (
-                        <p style={{ fontSize: "12px", color: textSecondary, marginBottom: "14px", lineHeight: 1.5 }}>
-                          O aluno verá o botão "Copiar chave Pix" e paga o valor da cobrança pelo app do banco.
-                        </p>
-                      )}
-
-                      <button onClick={criarCobranca}
-                        style={{ padding: "9px 16px", borderRadius: "8px", border: "none", cursor: "pointer", fontSize: "13px", fontWeight: 600, background: palette.purple, color: "#FFF" }}>
-                        Criar cobrança
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              {cobranca.length === 0 && (
-                <p style={{ fontSize: "13px", color: textSecondary }}>Nenhuma cobrança cadastrada ainda.</p>
-              )}
-              {(() => {
-                const emAberto = cobranca.filter((c) => !quitada(c));
-                const pagas = cobranca.filter((c) => quitada(c));
-                const ordenadas = [...emAberto, ...pagas];
-                const temAmbos = emAberto.length > 0 && pagas.length > 0;
-                return ordenadas.map((c, i) => {
-                const isFirstPago = temAmbos && quitada(c) && i === emAberto.length;
-                const emEdicao = editandoCobrancaId === c.rowId;
-                const diasParaVencer = Math.ceil((new Date(c.vencimentoISO + "T00:00:00") - new Date(new Date().toDateString())) / 86400000);
-                let statusLabel, statusBg, statusCor;
-                if (quitada(c)) {
-                  statusLabel = "Pago"; statusBg = palette.lightGreen; statusCor = palette.green;
-                } else if (c.status === "informado") {
-                  statusLabel = "Aguardando confirmação"; statusBg = palette.lavender; statusCor = palette.purple;
-                } else if (diasParaVencer < 0) {
-                  statusLabel = "Atrasado"; statusBg = "#F7C1C1"; statusCor = "#791F1F";
-                } else if (diasParaVencer === 0) {
-                  statusLabel = "Vence hoje"; statusBg = palette.orange; statusCor = "#FFF";
-                } else {
-                  statusLabel = "A vencer"; statusBg = dark ? "#5A4AA0" : "#EEE"; statusCor = textSecondary;
-                }
-                return (
-                <React.Fragment key={c.rowId || i}>
-                {isFirstPago && (
-                  <div style={{ borderTop: `1px dashed ${dark ? "#5A4AA0" : "#D9CCB8"}`, paddingTop: "12px", marginTop: "4px" }}>
-                    <p style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: textSecondary, marginBottom: "8px" }}>Pago</p>
-                  </div>
-                )}
-                {!isFirstPago && i === 0 && temAmbos && (
-                  <p style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: textSecondary, marginBottom: "2px" }}>Em aberto</p>
-                )}
-                <div style={{ padding: "14px 16px", borderRadius: "12px", background: dark ? "#3A2B7A" : palette.cream }}>
-                  {emEdicao ? (
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Mês / referência</label>
-                      <input type="text" value={rascunhoCobranca.mes} onChange={(e) => setRascunhoCobranca((r) => ({ ...r, mes: e.target.value }))}
-                        placeholder={`Ex: Janeiro ${new Date().getFullYear()}`}
-                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "10px" }} />
-
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Valor (R$)</label>
-                      <input type="text" inputMode="decimal" value={rascunhoCobranca.valor} onChange={(e) => setRascunhoCobranca((r) => ({ ...r, valor: e.target.value }))}
-                        placeholder="250,00"
-                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "10px" }} />
-
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Vencimento</label>
-                      <input type="date" value={rascunhoCobranca.vencimento} onChange={(e) => setRascunhoCobranca((r) => ({ ...r, vencimento: e.target.value }))}
-                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, fontSize: "13px", fontFamily: "'Poppins', sans-serif", marginBottom: "14px" }} />
-
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "6px" }}>Forma de pagamento</label>
-                      <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
-                        {[["boleto", "📄 Boleto"], ["pix", "⚡ Pix"]].map(([valor, rotulo]) => {
-                          const sel = rascunhoCobranca.metodo === valor;
-                          return (
-                            <button key={valor} type="button" onClick={() => setRascunhoCobranca((n) => ({ ...n, metodo: valor }))}
-                              style={{ flex: 1, padding: "9px 12px", borderRadius: "8px", cursor: "pointer", fontSize: "13px", fontWeight: 600, fontFamily: "'Poppins', sans-serif",
-                                border: sel ? `2px solid ${palette.purple}` : `1px solid ${palette.lavender}55`,
-                                background: sel ? palette.purple : (dark ? "#2A1D66" : "#FFF"),
-                                color: sel ? "#FFF" : (dark ? "#FFF" : palette.purple) }}>
-                              {rotulo}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div style={{ display: "flex", gap: "8px" }}>
-                        <button onClick={() => salvarEdicaoCobranca(c.rowId)}
-                          style={{ padding: "9px 16px", borderRadius: "8px", border: "none", cursor: "pointer", fontSize: "13px", fontWeight: 600, background: palette.orange, color: "#FFF" }}>
-                          Salvar
-                        </button>
-                        <button onClick={() => setEditandoCobrancaId(null)}
-                          style={{ padding: "9px 16px", borderRadius: "8px", border: "none", cursor: "pointer", fontSize: "13px", fontWeight: 600, background: dark ? "#5A4AA0" : "#FFF", color: dark ? "#FFF" : palette.purple }}>
-                          Cancelar
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                  <React.Fragment>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <div>
-                      <p style={{ fontSize: "14px", fontWeight: 600, color: dark ? "#FFF" : palette.purple }}>{c.mes}</p>
-                      <p style={{ fontSize: "13px", color: textSecondary }}>{c.valor} · vencimento {c.vencimento} · {c.metodo === "pix" ? "⚡ Pix" : "📄 Boleto"}</p>
-                    </div>
-                    <span style={{ fontSize: "12px", fontWeight: 600, padding: "5px 12px", borderRadius: "20px", background: statusBg, color: statusCor }}>
-                      {statusLabel}
-                    </span>
-                  </div>
-
-                  {role === "admin" ? (
-                    <div style={{ marginTop: "12px", paddingTop: "12px", borderTop: `0.5px solid ${dark ? "#5A4AA0" : "#E5DCC8"}`, display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                      {c.metodo === "pix" ? (
-                        <button onClick={() => copiarPix(c)}
-                          style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", border: "none", cursor: "pointer", background: palette.purple, color: "#FFF" }}>
-                          {pixCopiadoId === c.rowId ? "✅ Chave copiada!" : "⚡ Copiar chave Pix"}
-                        </button>
-                      ) : (
-                      <React.Fragment>
-                      <label style={{ display: "inline-block", fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", background: palette.purple, color: "#FFF", cursor: "pointer" }}>
-                        {c.boletoUrl ? "Substituir boleto" : "Subir boleto"}
-                        <input type="file" accept="application/pdf,image/*" style={{ display: "none" }}
-                          onChange={(e) => e.target.files[0] && anexarBoleto(c.rowId, e.target.files[0])} />
-                      </label>
-                      {c.boletoUrl && (
-                        <a href="#" onClick={e => { e.preventDefault(); abrirBoletoHub(c.boletoUrl).catch(error => alert(error.message)); }}
-                          style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", background: dark ? "#5A4AA0" : "#FFF", color: dark ? "#FFF" : palette.purple, textDecoration: "none", border: `1px solid ${palette.lavender}55` }}>
-                          👁 Ver boleto
-                        </a>
-                      )}
-                      </React.Fragment>
-                      )}
-                      {c.status === "informado" && (
-                        <button onClick={() => recusarPagamento(c)}
-                          style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", cursor: "pointer", fontFamily: "'Poppins', sans-serif", border: "none", background: "#F7C1C1", color: "#791F1F" }}>
-                          Recusar pagamento
-                        </button>
-                      )}
-                      {c.status !== "pago" ? (
-                        <button onClick={() => marcarComoPago(c.rowId)}
-                          style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", border: "none", cursor: "pointer", background: palette.lightGreen, color: palette.green }}>
-                          {c.status === "informado" ? "✅ Confirmar pagamento" : "Marcar como pago"}
-                        </button>
-                      ) : (
-                        <button onClick={() => marcarComoPendente(c.rowId)}
-                          style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, cursor: "pointer", background: dark ? "#5A4AA0" : "#FFF", color: dark ? "#FFF" : palette.purple }}>
-                          Desmarcar pago
-                        </button>
-                      )}
-                      <button onClick={() => abrirEdicaoCobranca(c)}
-                        style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", border: `1px solid ${palette.lavender}55`, cursor: "pointer", background: dark ? "#5A4AA0" : "#FFF", color: dark ? "#FFF" : palette.purple }}>
-                        Editar
-                      </button>
-                      <button onClick={() => excluirCobranca(c)}
-                        style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", border: "none", cursor: "pointer", background: "#F7C1C1", color: "#791F1F" }}>
-                        Excluir
-                      </button>
-                      {c.nomeArquivo && (
-                        <span style={{ fontSize: "12px", color: textSecondary }}>{c.nomeArquivo}</span>
-                      )}
-                    </div>
-                  ) : c.metodo === "pix" ? (
-                    !quitada(c) && (
-                      <div style={{ marginTop: "12px", paddingTop: "12px", borderTop: `0.5px solid ${dark ? "#5A4AA0" : "#E5DCC8"}`, display: "flex", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                        <button onClick={() => copiarPix(c)}
-                          style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", border: "none", cursor: "pointer", fontFamily: "'Poppins', sans-serif", background: pixCopiadoId === c.rowId ? palette.lightGreen : palette.orange, color: pixCopiadoId === c.rowId ? palette.green : "#FFF", transition: "all 0.15s" }}>
-                          {pixCopiadoId === c.rowId ? "✅ Chave copiada!" : "⚡ Copiar chave Pix"}
-                        </button>
-                        <span style={{ fontSize: "12px", color: textSecondary }}>No app do banco: Pix → Pagar com chave → cole a chave e digite {c.valor}.</span>
-                      </div>
-                    )
-                  ) : (
-                    c.boletoUrl && (
-                      <div style={{ marginTop: "12px", paddingTop: "12px", borderTop: `0.5px solid ${dark ? "#5A4AA0" : "#E5DCC8"}`, display: "flex", gap: "8px" }}>
-                        <a href="#" onClick={e => { e.preventDefault(); abrirBoletoHub(c.boletoUrl).catch(error => alert(error.message)); }}
-                          style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", background: dark ? "#5A4AA0" : "#FFF", color: dark ? "#FFF" : palette.purple, textDecoration: "none" }}>
-                          Visualizar boleto
-                        </a>
-                        <a href="#" onClick={e => { e.preventDefault(); abrirBoletoHub(c.boletoUrl, true).catch(error => alert(error.message)); }}
-                          style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", background: palette.orange, color: "#FFF", textDecoration: "none" }}>
-                          Baixar boleto
-                        </a>
-                      </div>
-                    )
-                  )}
-                  {role !== "admin" && !quitada(c) && c.recusadoEm && (
-                    <p style={{ marginTop: "10px", fontSize: "12px", fontWeight: 500, color: "#B42318" }}>
-                      ⚠️ Não identificamos este pagamento. Confira e clique em "Já paguei" novamente.
-                    </p>
-                  )}
-                  {role !== "admin" && !quitada(c) && (
-                    informandoId !== c.rowId ? (
-                      <button onClick={() => setInformandoId(c.rowId)}
-                        style={{ marginTop: "10px", fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", cursor: "pointer", fontFamily: "'Poppins', sans-serif", border: "none", background: palette.lightGreen, color: palette.green }}>
-                        ✅ Já paguei
-                      </button>
-                    ) : (
-                      <div style={{ marginTop: "10px", padding: "12px", borderRadius: "10px", background: dark ? "#2A1D66" : "#FFF", border: `1px solid ${palette.lavender}55` }}>
-                        <p style={{ fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, marginBottom: "10px" }}>Confirma que já pagou {c.valor} referente a {c.mes}?</p>
-                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                          <button onClick={() => informarPagamento(c)} disabled={enviandoInforme}
-                            style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", cursor: "pointer", fontFamily: "'Poppins', sans-serif", border: "none", background: palette.green, color: "#FFF", opacity: enviandoInforme ? 0.6 : 1 }}>
-                            {enviandoInforme ? "Enviando..." : "Sim, já paguei"}
-                          </button>
-                          <button onClick={() => setInformandoId(null)} disabled={enviandoInforme}
-                            style={{ fontSize: "12px", fontWeight: 600, padding: "8px 14px", borderRadius: "8px", cursor: "pointer", fontFamily: "'Poppins', sans-serif", border: `1px solid ${palette.lavender}55`, background: "transparent", color: dark ? "#FFF" : palette.purple }}>
-                            Cancelar
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  )}
-                  {role !== "admin" && !quitada(c) && c.metodo !== "pix" && !c.boletoUrl && (
-                    <p style={{ marginTop: "10px", fontSize: "12px", color: textSecondary }}>Boleto ainda não disponível.</p>
-                  )}
-                  </React.Fragment>
-                  )}
-                </div>
-                </React.Fragment>
-                );
-              });
-              })()}
-              </div>
-            </div>
-          )}
+          {active === "cobranca" && (role === "admin" ? (
+            <FinanceAdmin students={[]} scopedStudent={{ ...student, turmas: turma }} dark={dark} />
+          ) : (
+            <FinanceStudent student={student} rows={cobranca} dark={dark}
+              onReport={id => setCobranca(rows => rows.map(row => row.id === id ? {
+                ...row, status: "informado", recusado_em: null,
+              } : row))} />
+          ))}
 
           {active === "flashcards" && (
             <FlashcardTab
@@ -8550,12 +8126,14 @@ function App() {
   const [logado, setLogado] = useState(false);
   const [papel, setPapel] = useState("aluno");
   const [alunoSelecionado, setAlunoSelecionado] = useState(null);
+  const [studentInitialTab, setStudentInitialTab] = useState("home");
   const [abaAdmin, setAbaAdmin] = useState("aulasHoje");
   const [verificandoSessao, setVerificandoSessao] = useState(true);
   const [erroAcesso, setErroAcesso] = useState("");
 
   const limparAcesso = () => {
     setAbaAdmin("aulasHoje");
+    setStudentInitialTab("home");
     setLogado(false);
     setAlunoSelecionado(null);
     setPapel("aluno");
@@ -8627,10 +8205,11 @@ function App() {
       }
     }} />
   </React.Fragment>;
-  if (papel === "admin" && !alunoSelecionado) return <AdminPanel onLogout={sair} onSelectStudent={setAlunoSelecionado} abaAdmin={abaAdmin} setAbaAdmin={setAbaAdmin} />;
+  if (papel === "admin" && !alunoSelecionado) return <AdminPanel onLogout={sair}
+    onSelectStudent={(aluno, tab = "home") => { setStudentInitialTab(tab); setAlunoSelecionado(aluno); }} abaAdmin={abaAdmin} setAbaAdmin={setAbaAdmin} />;
   return <React.Fragment>
     {papel === "aluno" && statusMatricula(alunoSelecionado) === "inativo" && <div className="hub-pause-notice"><b>Que tal retomar seus estudos? 💜</b> Seu Student Hub continua disponível para revisar o que aprendeu. Fale com a Teacher Mari quando estiver pronto!</div>}
-    <StudentDashboard key={alunoSelecionado.id} onLogout={sair} role={papel} student={alunoSelecionado}
+    <StudentDashboard key={alunoSelecionado.id} initialTab={studentInitialTab} onLogout={sair} role={papel} student={alunoSelecionado}
       onBack={papel === "admin" ? () => setAlunoSelecionado(null) : null}
       onSwitchStudent={papel === "admin" ? setAlunoSelecionado : null}
       onStudentUpdated={dados => setAlunoSelecionado(prev => {
