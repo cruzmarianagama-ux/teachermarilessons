@@ -53,19 +53,58 @@ function financeTotals(rows, paidInPeriod, today) {
   return totals;
 }
 
-function FinanceAdminSummary({ month, totals, onOverdue }) {
+function FinanceAdminSummary({ month, totals, breakdown, breakdownId, onBreakdown, onOverdue, children }) {
   const format = cents => financeMoney.format(cents / 100);
   return <section aria-label="Resumo mensal" className="finance-overview">
     <h3>Resumo de {financePeriodLabel(month).toLocaleLowerCase("pt-BR")}</h3>
     <dl className="finance-month-totals">
       <div><dt>Total do mês</dt><dd>{format(totals.charged)}</dd></div>
-      <div><dt>Já recebido</dt><dd>{format(totals.paid)}</dd></div>
-      <div><dt>A receber</dt><dd>{format(totals.open)}</dd></div>
-      <div className="finance-overdue-total">
+      {[["paid", "Já recebido", totals.paid, "ver quem pagou"], ["open", "A receber", totals.open, "ver cobranças em aberto"]].map(([key, label, cents, action]) =>
+        <div className="finance-summary-action" key={key}>
+          <dt>{label}</dt><dd>{format(cents)}</dd>
+          <button type="button" aria-label={label + ", " + action} aria-expanded={breakdown === key}
+            aria-controls={breakdown === key ? breakdownId : undefined} onClick={() => onBreakdown(key)}>
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>)}
+      <div className="finance-summary-action finance-overdue-total">
         <dt>Atrasado</dt><dd>{format(totals.overdue)}</dd>
         <button type="button" aria-label="Atrasado: ver alunos com cobrança vencida" onClick={onOverdue}><span aria-hidden="true">›</span></button>
       </div>
     </dl>
+    {children}
+  </section>;
+}
+
+function FinanceMonthlyBreakdown({ id, kind, rows, students, today }) {
+  const paid = kind === "paid";
+  const byStudent = new Map(students.map(student => [student.id, student.nome]));
+  const byClass = new Map();
+  for (const student of students) {
+    if (!student.turma_id) continue;
+    if (!byClass.has(student.turma_id)) byClass.set(student.turma_id, []);
+    byClass.get(student.turma_id).push(student.nome);
+  }
+  const details = rows.filter(row => (row.status === "pago") === paid).map(row => ({
+    row,
+    name: row.student_id ? byStudent.get(row.student_id) || "Aluno não localizado" :
+      byClass.get(row.turma_id)?.slice().sort((a, b) => a.localeCompare(b, "pt-BR")).join(" + ") || "Turma sem aluno vinculado",
+  })).sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.row.vencimento.localeCompare(b.row.vencimento));
+  return <section id={id} className="finance-breakdown" aria-labelledby={id + "-title"}>
+    <h3 id={id + "-title"}>{paid ? "Quem pagou" : "Cobranças a receber"}</h3>
+    {details.length ? <div className="finance-table-wrap">
+      <table>
+        <thead><tr><th scope="col">Aluno ou turma</th><th scope="col">Cobrança</th><th scope="col">Valor</th></tr></thead>
+        <tbody>{details.map(({ row, name }) => <tr key={row.id}>
+          <th scope="row">{name}</th>
+          <td>{row.mes || financeKinds[row.tipo_cobranca] || "Mensalidade"}
+            <p>{paid ? (row.pago_em ? "Pago em " + formatarDataBR(row.pago_em) : "Pago · sem data registrada") :
+              formatarDataBR(row.vencimento) + " · " + financeStatusLabel(row, today)}</p>
+          </td>
+          <td className="finance-nowrap">{financeMoney.format(Number(row.valor))}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p className="finance-note">{paid ? "Nenhum pagamento confirmado para este mês." : "Nenhuma cobrança a receber neste mês."}</p>}
   </section>;
 }
 
@@ -596,6 +635,8 @@ function FinancePlanForm({ student, onCancel, onSave }) {
 function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
   const [month, setMonth] = React.useState(() => financeToday().slice(0, 7));
   const [filter, setFilter] = React.useState("all");
+  const [breakdown, setBreakdown] = React.useState(null);
+  const breakdownId = React.useId();
   const [expanded, setExpanded] = React.useState(null);
   const lateTab = React.useRef(null);
   const [version, setVersion] = React.useState(0);
@@ -756,10 +797,14 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
     {error && <p role="alert">{error} <button type="button" onClick={refresh}>Atualizar</button></p>}
     {statusMessage && <p role="status">{statusMessage}</p>}
     {loading && <p role="status">Carregando financeiro...</p>}
-    {!loading && loaded.rows && <FinanceAdminSummary month={month} totals={totalsByMonth[month]} onOverdue={() => {
-      selectFilter("late");
-      requestAnimationFrame(() => lateTab.current?.focus());
-    }} />}
+    {!loading && loaded.rows && <FinanceAdminSummary month={month} totals={totalsByMonth[month]} breakdown={breakdown} breakdownId={breakdownId}
+      onBreakdown={kind => setBreakdown(current => current === kind ? null : kind)} onOverdue={() => {
+        setBreakdown(null);
+        selectFilter("late");
+        requestAnimationFrame(() => lateTab.current?.focus());
+      }}>
+      {breakdown && <FinanceMonthlyBreakdown id={breakdownId} kind={breakdown} rows={rowsByMonth.get(month) || []} students={directory} today={today} />}
+    </FinanceAdminSummary>}
     <div className={scopedStudent ? "finance-admin-columns finance-admin-scoped" : "finance-admin-columns"}>
       <section className="finance-ledger" aria-labelledby="finance-ledger-title">
         <h3 id="finance-ledger-title">{scopedStudent?.nome || "Alunos"}</h3>
