@@ -807,7 +807,11 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
     </FinanceAdminSummary>}
     <div className={scopedStudent ? "finance-admin-columns finance-admin-scoped" : "finance-admin-columns"}>
       <section className="finance-ledger" aria-labelledby="finance-ledger-title">
-        <h3 id="finance-ledger-title">{scopedStudent?.nome || "Alunos"}</h3>
+        <div className="finance-spread">
+          <h3 id="finance-ledger-title">{scopedStudent?.nome || "Alunos"}</h3>
+          {scopedStudent && <button type="button" className="finance-primary" disabled={busy || !!form}
+            onClick={() => edit({ person: scopedStudent }, "charge")}>Nova cobrança</button>}
+        </div>
         <div className="finance-filter-tabs" role="group" aria-label="Filtrar alunos">
           {[["all", "Todos os alunos"], ["late", "Atrasados"], ["boleto", "Sem boleto"]].map(([key, label]) =>
             <button key={key} type="button" ref={key === "late" ? lateTab : null} aria-pressed={filter === key}
@@ -839,7 +843,8 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
                   </tr>
                   {open && <tr className="finance-expanded-row"><td colSpan={filter === "late" ? 4 : 5}>
                     {entry.person && <div className="finance-actions finance-person-actions">
-                      <button type="button" className="finance-primary" disabled={busy || !!form} onClick={() => edit(entry, "charge")}>Nova cobrança</button>
+                      {!scopedStudent && <button type="button" className="finance-primary" disabled={busy || !!form}
+                        onClick={() => edit(entry, "charge")}>Nova cobrança</button>}
                       <button type="button" disabled={busy || !!form} onClick={() => edit(entry, "plan")}>Editar plano do aluno</button>
                     </div>}
                     {charges.map(row => <div key={row.id} className="finance-detail-charge">
