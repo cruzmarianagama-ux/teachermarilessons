@@ -239,7 +239,7 @@ function FinanceDocuments({ row, onError }) {
   </div>;
 }
 
-function FinanceStudent({ student, rows, dark, onReport }) {
+function FinanceStudent({ student, rows, dark, onReport, preview = false }) {
   const [plan, setPlan] = React.useState(null);
   const [pix, setPix] = React.useState(null);
   const [pixVisible, setPixVisible] = React.useState(false);
@@ -289,6 +289,7 @@ function FinanceStudent({ student, rows, dark, onReport }) {
     setPix({ id: row.id, ...config });
   }
   async function report(row) {
+    if (preview) return;
     setBusy(true);
     setError("");
     try {
@@ -311,7 +312,7 @@ function FinanceStudent({ student, rows, dark, onReport }) {
         <div className="finance-actions">
           {row.metodo_pagamento === "pix" && pixVisible &&
             <button type="button" onClick={() => showPix(row)}>{pix?.id === row.id ? "Ocultar dados do Pix" : "Ver dados do Pix"}</button>}
-          <button type="button" onClick={() => setConfirmId(row.id)}>Já paguei</button>
+          <button type="button" disabled={preview} onClick={() => setConfirmId(row.id)}>Já paguei</button>
         </div>
         {pix?.id === row.id && <div className="finance-inset">
           {pix.nome && <p><strong>{pix.nome}</strong></p>}

@@ -36,6 +36,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 #root input, #root select, #root textarea { min-width:0; max-width:100%; }
 #root img, #root video, #root iframe { max-width:100%; }
 .hub-loading { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; background:#FAEAD3; color:#1D1050; }
+.hub-preview-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; padding:10px 12px; border-radius:12px; background:#FAEAD3; color:#1D1050; font-size:14px; }
+.hub-preview-bar span { margin-right:auto; font-weight:600; }
+.hub-preview-bar button,.hub-preview-toggle { border:0; border-radius:10px; padding:8px 12px; background:#1D1050; color:#FFF; cursor:pointer; font:inherit; font-size:14px; }
+.hub-preview-toggle { background:#FAEAD3; color:#1D1050; }
 .hub-access-error,.hub-pause-notice { padding:16px; color:#1D1050; background:#FAEAD3; text-align:center; overflow-wrap:anywhere; }
 .hub-header-search,.student-header-info,.student-header-info>div { min-width:0; }
 .hub-row,.hub-group,.hub-directory { overflow-wrap:anywhere; }
@@ -62,7 +66,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 </head>
 <body>
 <div id="root"></div>
-<script type="text/babel" src="financeiro.js"></script>
+<script type="text/babel" src="financeiro.js?v=2"></script>
 <script type="text/babel">
 const { useState } = React;
 
@@ -94,7 +98,7 @@ const LOGO = "https://raw.githubusercontent.com/cruzmarianagama-ux/logos/main/1%
 let pixConfigCache = null;
 const carregarPixConfig = async (forcar = false) => {
   if (pixConfigCache && !forcar) return pixConfigCache;
-  const { data, error } = await supabase.from("config_pix").select("chave, nome, cidade").eq("id", 1).maybeSingle();
+  const { data, error } = await supabase.from("config_pix").select("chave, nome, cidade").eq("id", 1).eq("visivel", true).maybeSingle();
   if (error) { console.error("Erro ao carregar chave Pix:", error.message); return null; }
   pixConfigCache = data || null;
   return pixConfigCache;
@@ -1404,8 +1408,8 @@ function PracticePreview({ activity, questions }) {
   return <div style={{maxWidth:"680px",margin:"0 auto",background:"#FFF",borderRadius:"16px",padding:"24px",border:"1px solid #EAE3F4"}}><p style={{fontSize:"11px",fontWeight:700,color:palette.orange,margin:0}}>STUDENT PREVIEW</p><h2 style={{color:palette.purple,margin:"5px 0"}}>{activity.title}</h2><p style={{fontSize:"12px",color:"#786F8D"}}>{questions.length} questions · {activity.topic||"Practice"}</p><div style={{marginTop:"18px",display:"grid",gap:"9px"}}>{questions.map((q,i)=><div key={q.id} style={{padding:"12px",borderRadius:"10px",background:"#FBF8F2"}}><strong style={{fontSize:"12px",color:palette.purple}}>{i+1}. {q.prompt}</strong><div style={{fontSize:"10px",color:"#786F8D",marginTop:"4px"}}>{q.question_type.replaceAll("_"," ")}</div></div>)}</div></div>;
 }
 
-function StudentPracticeHub({ student, dark, lessonRecordId=null, activityDate=null, role="aluno" }) {
-  const isPreview = role === "admin";
+function StudentPracticeHub({ student, dark, lessonRecordId=null, activityDate=null, role="aluno", preview=false }) {
+  const isPreview = role === "admin" || preview;
   const { useEffect } = React;
   const [activities,setActivities]=useState([]), [loading,setLoading]=useState(true), [current,setCurrent]=useState(null), [questions,setQuestions]=useState([]);
   const [idx,setIdx]=useState(0), [attempt,setAttempt]=useState(null), [selected,setSelected]=useState(null), [feedback,setFeedback]=useState(null), [score,setScore]=useState(0), [finished,setFinished]=useState(false);
@@ -1415,36 +1419,40 @@ function StudentPracticeHub({ student, dark, lessonRecordId=null, activityDate=n
   const load=async()=>{
     setLoading(true);
     let data=[], error=null;
+    const publishedPractices = () => {
+      const query = supabase.from("practice_activities")
+        .select("id,title,topic,activity_date,status,lesson_record_id")
+        .eq("status","published");
+      if (!preview) return query;
+      const limite = inicioLimitePrevia(student, preview);
+      query.eq("student_id", student.id);
+      if (limite) query.or(`created_at.is.null,created_at.lt.${limite}`);
+      return query;
+    };
     // Primary rule: a practice belongs to the exact lesson record.
     // RLS already restricts students to their own published practices.
     if(lessonRecordId){
-      const primary=await supabase.from("practice_activities")
-        .select("id,title,topic,activity_date,status,lesson_record_id")
-        .eq("status","published")
+      const primary=await publishedPractices()
         .eq("lesson_record_id",lessonRecordId)
         .order("created_at",{ascending:false});
       data=primary.data||[]; error=primary.error;
       // Backward compatibility for older practices created before lesson_record_id existed.
       if(!error && data.length===0 && activityDate){
-        const legacy=await supabase.from("practice_activities")
-          .select("id,title,topic,activity_date,status,lesson_record_id")
-          .eq("status","published")
+        const legacy=await publishedPractices()
           .is("lesson_record_id",null)
           .eq("activity_date",activityDate)
           .order("created_at",{ascending:false});
         data=legacy.data||[]; error=legacy.error;
       }
     } else if(activityDate){
-      const legacy=await supabase.from("practice_activities")
-        .select("id,title,topic,activity_date,status,lesson_record_id")
-        .eq("status","published")
+      const legacy=await publishedPractices()
         .eq("activity_date",activityDate)
         .order("created_at",{ascending:false});
       data=legacy.data||[]; error=legacy.error;
     }
     setLoading(false);
     if(error){console.error("Practice load error:",error);setActivities([]);return;}
-    setActivities(data||[]);
+    setActivities(data);
   };
   const start=async(a)=>{const {data:q,error}=await supabase.from("practice_questions").select("*").eq("activity_id",a.id).order("position");if(error||!q?.length){alert("Esta prática ainda não tem questões disponíveis.");return;}let att=null;if(!isPreview){const {data,error:ae}=await supabase.from("practice_attempts").insert({activity_id:a.id,student_id:student.id,total_questions:q.length,score:0}).select().single();if(ae){alert("Não consegui iniciar: "+ae.message);return;}att=data;}setCurrent(a);setQuestions(q);setAttempt(att);setIdx(0);setScore(0);setFinished(false);resetAnswer();};
   const resetAnswer=()=>{setSelected(null);setFeedback(null);setMatchAnswers({});setOrder([]);};
@@ -1525,6 +1533,17 @@ function pertoDoPrazo(aluno, dias = 30) {
 function normalizarBusca(valor) {
   return String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 }
+// A sessão da professora tem acesso ampliado. Na prévia, aplicar o mesmo
+// limite de conteúdo que o portal aplica ao aluno com matrícula pausada.
+function inicioLimitePrevia(student, preview) {
+  if (!preview || statusMatricula(student) !== "inativo") return null;
+  if (!dataHubValida(student.pausa_inicio)) return "-infinity";
+  return new Date(Date.parse(student.pausa_inicio + "T03:00:00Z") + 86400000).toISOString();
+}
+function conteudoVisivelNaPrevia(criadoEm, limite) {
+  return !limite || !criadoEm || (limite !== "-infinity" && Date.parse(criadoEm) < Date.parse(limite));
+}
+
 async function lerRegistrosHub({ turmaId = null, studentId = null } = {}) {
   const registros = [];
   for (let inicio = 0; ; inicio += 500) {
@@ -3139,7 +3158,8 @@ function IframeAltoAutomatico({ src, title, alturaMinima, alturaPadrao, alturaMa
   );
 }
 
-function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, onStudentUpdated, initialTab }) {
+function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, onStudentUpdated, initialTab, preview = false, onChangeView }) {
+  const limitePrevia = inicioLimitePrevia(student, preview);
   const { useEffect } = React;
   const [active, setActive] = useState(initialTab || "home");
   const [dark, setDark] = useState(false);
@@ -3328,6 +3348,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   const [mensagemSenha, setMensagemSenha] = useState("");
 
   const trocarSenha = async () => {
+    if (preview) return;
     setMensagemSenha("");
     if (novaSenha.length < 6) {
       setMensagemSenha("Erro: a senha precisa ter pelo menos 6 caracteres.");
@@ -3367,12 +3388,14 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
       const { data: materiaisData, error: erroMateriais } = await supabase.from("materiais").select("*").order("created_at", { ascending: false });
       if (erroMateriais) throw erroMateriais;
       if (!ativo) return;
-      setMateriais(materiaisData || []);
+      setMateriais((materiaisData || []).filter(m => conteudoVisivelNaPrevia(m.created_at, limitePrevia)));
 
       // Só puxa os campos que a UI usa (nome + id) — evita vazar telefone/email/nascimento pra colegas de dupla/grupo via console F12
       const { data: colegasData, error: erroColegas } = role === "admin"
         ? await supabase.from("students").select("*").eq("turma_id", turmaId)
-        : await supabase.rpc("portal_colegas");
+        : preview
+          ? await supabase.from("students").select("id,nome,turma_id,nivel").eq("turma_id", turmaId)
+          : await supabase.rpc("portal_colegas");
       if (erroColegas) throw erroColegas;
       if (!ativo) return;
       setColegas((colegasData || []).filter((c) => c.id !== studentId));
@@ -3412,10 +3435,10 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
       const recordsData = await lerRegistrosHub({ turmaId, studentId });
       recordsData.sort((a, b) => b.data.localeCompare(a.data));
       if (!ativo) return;
-      setAulasRegistradas((recordsData || []).map((r) => ({
+      setAulasRegistradas(recordsData.filter(r => conteudoVisivelNaPrevia(r.created_at, limitePrevia)).map((r) => ({
         data: r.data, assunto: r.assunto, unidade: r.unidade, cronogramaUrl: r.cronograma_url,
         cronogramasUrl: (r.cronogramas_url && r.cronogramas_url.length > 0) ? r.cronogramas_url : (r.cronograma_url ? [r.cronograma_url] : [""]),
-        embeds: r.embeds || [], presencas: r.presencas || {}, homework: r.homework || "", materiaisAula: r.materiais_aula || [], conteudoEnsinado: r.conteudo_ensinado || "", paraProximaAula: r.para_proxima_aula || "", rowId: r.id,
+        embeds: r.embeds || [], presencas: preview ? { [studentId]: r.presencas?.[studentId] } : r.presencas || {}, homework: r.homework || "", materiaisAula: r.materiais_aula || [], conteudoEnsinado: preview ? "" : r.conteudo_ensinado || "", paraProximaAula: preview ? "" : r.para_proxima_aula || "", rowId: r.id,
       })));
 
       const { data: homeworkStatusData, error: erroHomework } = await supabase.from("homework_status").select("*").eq("student_id", studentId);
@@ -3436,7 +3459,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
       console.error("Erro ao carregar o portal", error);
     });
     return () => { ativo = false; };
-  }, [turmaId, studentId, loadKey, role]);
+  }, [turmaId, studentId, loadKey, role, preview, limitePrevia]);
 
   // Refetch silencioso quando o aluno volta a focar o app (troca de aba, minimiza+volta, etc.)
   useEffect(() => {
@@ -3583,6 +3606,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   };
 
   const avisarNaoComparecimento = async (chave) => {
+    if (preview) return;
     if (statusMatricula(student) !== "ativo") { alert("Fale com a Teacher Mari para retomar suas aulas."); return; }
     const [y, m, d] = chave.split("-").map(Number);
     const dataISO = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
@@ -3752,7 +3776,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   };
 
   const alternarHomeworkConcluido = async (lessonRecordId) => {
-    if (role === "admin") return; // só o próprio aluno marca o seu homework
+    if (role === "admin" || preview) return; // só o próprio aluno marca o seu homework
     const atual = !!homeworkStatus[lessonRecordId];
     const novoValor = !atual;
     setHomeworkStatus((prev) => ({ ...prev, [lessonRecordId]: novoValor }));
@@ -4377,7 +4401,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
   const unidadeAtual = codigoAtual ? rotuloUnidade(codigoAtual) : "Ainda não iniciado";
   const progressoPercentual = indiceAtual >= 0 ? Math.round(((indiceAtual + 1) / sequenciaCurriculo.length) * 100) : 0;
 
-  if (erroCargaPortal) return <div className="hub-loading"><p role="alert">{erroCargaPortal}</p><button onClick={() => setLoadKey(k => k + 1)}>Tentar novamente</button><button onClick={onLogout}>Sair</button></div>;
+  if (erroCargaPortal) return <div className="hub-loading"><p role="alert">{erroCargaPortal}</p><button onClick={() => setLoadKey(k => k + 1)}>Tentar novamente</button><button onClick={preview ? onBack : onLogout}>{preview ? "Voltar ao painel" : "Sair"}</button></div>;
   if (carregandoDados) {
     return (
       <div style={{ minHeight: "100vh", width: "100%", background: bg, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: "16px" }}>
@@ -4393,6 +4417,11 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
         {homeworkLinks.map((h, i) => <option key={i} value={h.url}>{h.titulo}</option>)}
       </datalist>
       <div style={{ maxWidth: "1120px", margin: "0 auto" }}>
+        {preview && <div className="hub-preview-bar">
+          <span>Visão do aluno · somente leitura</span>
+          <button type="button" onClick={onBack}>Voltar ao painel</button>
+          <button type="button" onClick={() => onChangeView(active)}>Gerenciar portal</button>
+        </div>}
         <div className="student-header" style={{ background: palette.purple, borderRadius: "18px", padding: "24px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", position: "relative", overflow: "hidden", flexWrap: "wrap", gap: "16px" }}>
           <div className="student-header-info" style={{ display: "flex", alignItems: "center", gap: "14px", position: "relative", zIndex: 1 }}>
             <img src={LOGO} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = "data:image/png;base64," + LOGO_PDF_B64; }} alt="Teacher Mari Lessons" style={{ height: "58px", flexShrink: 0 }} />
@@ -4426,6 +4455,9 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
             <button onClick={() => setDark(!dark)} style={{ width: "36px", height: "36px", borderRadius: "10px", border: "none", background: "rgba(255,255,255,0.12)", cursor: "pointer", color: "#FFF", fontSize: "16px" }}>
               {dark ? "☀" : "☾"}
             </button>
+            {role === "admin" && onChangeView && (
+              <button className="hub-preview-toggle" onClick={() => onChangeView(active)}>Ver como aluno</button>
+            )}
             {role === "admin" && onBack && (
               <button onClick={onBack} style={{ fontSize: "12px", color: "#FFF", background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "10px", padding: "8px 12px", cursor: "pointer" }}>‹ Painel</button>
             )}
@@ -4444,7 +4476,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
             {role === "admin" && (
               <button onClick={excluirAluno} style={{ fontSize: "12px", color: "#FFF", background: "#E24B4A", border: "none", borderRadius: "10px", padding: "8px 12px", cursor: "pointer" }}>Excluir aluno</button>
             )}
-            <button onClick={onLogout} style={{ fontSize: "12px", color: "#FFF", background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "10px", padding: "8px 12px", cursor: "pointer" }}>Sair</button>
+            {!preview && <button onClick={onLogout} style={{ fontSize: "12px", color: "#FFF", background: "rgba(255,255,255,0.12)", border: "none", borderRadius: "10px", padding: "8px 12px", cursor: "pointer" }}>Sair</button>}
           </div>
         </div>
 
@@ -4878,7 +4910,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
               )}
 
               <div style={{ borderTop: `0.5px solid ${dark ? "#5A4AA0" : "#E5DCC8"}`, paddingTop: "16px" }}>
-                <button onClick={() => setMostrarTrocaSenha(!mostrarTrocaSenha)}
+                <button disabled={preview} onClick={() => setMostrarTrocaSenha(!mostrarTrocaSenha)}
                   style={{ fontSize: "12px", fontWeight: 600, color: dark ? "#FFF" : palette.purple, background: "none", border: "none", cursor: "pointer", padding: 0 }}>
                   {mostrarTrocaSenha ? "Cancelar" : "Alterar minha senha"}
                 </button>
@@ -5114,7 +5146,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                                   <div key={aula.rowId || i}
                                     style={{ display: "flex", alignItems: "center", gap: "10px", padding: "14px 16px", borderRadius: "12px", background: dark ? "#3A2B7A" : palette.cream }}>
                                     {role !== "admin" && (
-                                      <input type="checkbox" checked={!!homeworkStatus[aula.rowId]} onChange={() => alternarHomeworkConcluido(aula.rowId)}
+                                      <input type="checkbox" disabled={preview} checked={!!homeworkStatus[aula.rowId]} onChange={() => alternarHomeworkConcluido(aula.rowId)}
                                         onClick={(e) => e.stopPropagation()}
                                         style={{ width: "20px", height: "20px", flexShrink: 0, cursor: "pointer", accentColor: palette.orange }} />
                                     )}
@@ -5350,7 +5382,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
 
                       {role !== "admin" && (
                         <label style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px", cursor: "pointer" }}>
-                          <input type="checkbox" checked={!!homeworkStatus[cronogramaAberto.rowId]} onChange={() => alternarHomeworkConcluido(cronogramaAberto.rowId)}
+                          <input type="checkbox" disabled={preview} checked={!!homeworkStatus[cronogramaAberto.rowId]} onChange={() => alternarHomeworkConcluido(cronogramaAberto.rowId)}
                             style={{ width: "20px", height: "20px", cursor: "pointer", accentColor: palette.orange }} />
                           <span style={{ fontSize: "13px", fontWeight: 600, color: dark ? "#FFF" : palette.purple }}>Marcar homework como feito</span>
                         </label>
@@ -5395,7 +5427,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                     );
                   })()}
 
-                  <StudentPracticeHub student={student} dark={dark} lessonRecordId={cronogramaAberto.rowId} activityDate={cronogramaAberto.data} role={role} />
+                  <StudentPracticeHub student={student} dark={dark} lessonRecordId={cronogramaAberto.rowId} activityDate={cronogramaAberto.data} role={role} preview={preview} />
 
                   {cronogramaAberto.embeds && cronogramaAberto.embeds.length > 0 && cronogramaAberto.embeds.map((em, i) => (
                     <div key={i} style={{ marginBottom: "20px" }}>
@@ -5460,7 +5492,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
                   }
                   const cfg = status ? statusConfig[status] : null;
                   const calLabel = status === "reposicaoAgendada" ? "Reposição" : cfg ? cfg.label : null;
-                  const clicavel = role === "admin" || status === "agendada" || status === "reposicaoAgendada";
+                  const clicavel = role === "admin" || (!preview && (status === "agendada" || status === "reposicaoAgendada"));
                   return (
                     <div key={i} onClick={() => { if (role === "admin") abrirDia(chave); else if (status === "agendada" || status === "reposicaoAgendada") avisarNaoComparecimento(chave); }}
                       style={{ aspectRatio: "1", borderRadius: "8px", border: status ? "none" : `0.5px solid ${dark ? "#3A2B7A" : "#EEE"}`, background: cfg ? cfg.cor : "transparent", color: cfg ? cfg.texto : textSecondary, fontSize: status ? "11px" : "12px", fontWeight: status ? 600 : 400, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", cursor: clicavel ? "pointer" : "default", gap: "1px" }}>
@@ -5618,7 +5650,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
           {active === "cobranca" && (role === "admin" ? (
             <FinanceAdmin students={[]} scopedStudent={{ ...student, turmas: turma }} dark={dark} />
           ) : (
-            <FinanceStudent student={student} rows={cobranca} dark={dark}
+            <FinanceStudent student={student} rows={cobranca} dark={dark} preview={preview}
               onReport={id => setCobranca(rows => rows.map(row => row.id === id ? {
                 ...row, status: "informado", recusado_em: null,
               } : row))} />
@@ -5627,6 +5659,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
           {active === "flashcards" && (
             <FlashcardTab
               student={student}
+              preview={preview}
               turma={turma}
               dark={dark}
               palette={palette}
@@ -7455,7 +7488,8 @@ JSON only, no markdown, no backticks:
 }
 
 // ---------- FLASHCARD TAB ----------
-function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) {
+function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg, preview = false }) {
+  const limitePrevia = inicioLimitePrevia(student, preview);
   const { useState, useEffect, useCallback } = React;
 
   // Estados principais
@@ -7517,7 +7551,7 @@ function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) 
     try {
       const { data, error } = await supabase
         .from("flashcard_decks")
-        .select("*, flashcards(id)")
+        .select("*, flashcards(id, criado_em)")
         .or(`student_id.is.null,student_id.eq.${student.id}`)
         .order("criado_em", { ascending: true });
       if (error) throw error;
@@ -7544,17 +7578,20 @@ function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) 
         }
       }
 
-      const decksFiltrados = (data || []).filter(d => {
-        if (!d.flashcards || d.flashcards.length === 0) return false;
-        if (d.student_id === student.id) return true; // designado para este aluno — sempre mostra
-        if (d.student_id) return false; // designado para OUTRO aluno — nunca mostra
-        if (!d.nivel) return false; // sem nível — só aparece se designado (já tratado acima)
-        if (d.nivel !== nivelAluno) return false; // nível diferente — nunca mostra
-        // Mesmo nível: verificar se a unidade está permitida
-        if (!d.unidade) return false; // deck do nível sem unidade — só se designado
-        if (unidadesPermitidas.length === 0) return false; // aluno sem unidade definida — só vê designados
-        return unidadesPermitidas.includes(d.unidade); // só mostra se for atual ou anterior
-      });
+      const decksFiltrados = (data || [])
+        .filter(d => conteudoVisivelNaPrevia(d.criado_em, limitePrevia))
+        .map(d => limitePrevia ? { ...d, flashcards: (d.flashcards || []).filter(card => conteudoVisivelNaPrevia(card.criado_em, limitePrevia)) } : d)
+        .filter(d => {
+          if (!d.flashcards || d.flashcards.length === 0) return false;
+          if (d.student_id === student.id) return true; // designado para este aluno — sempre mostra
+          if (d.student_id) return false; // designado para OUTRO aluno — nunca mostra
+          if (!d.nivel) return false; // sem nível — só aparece se designado (já tratado acima)
+          if (d.nivel !== nivelAluno) return false; // nível diferente — nunca mostra
+          // Mesmo nível: verificar se a unidade está permitida
+          if (!d.unidade) return false; // deck do nível sem unidade — só se designado
+          if (unidadesPermitidas.length === 0) return false; // aluno sem unidade definida — só vê designados
+          return unidadesPermitidas.includes(d.unidade); // só mostra se for atual ou anterior
+        });
       setDecks(decksFiltrados);
     } catch (e) {
       setErro("Erro ao carregar decks: " + e.message);
@@ -7570,11 +7607,9 @@ function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) 
     setErro("");
     try {
       // Busca todos os cards do deck
-      const { data: cards, error: erroCards } = await supabase
-        .from("flashcards")
-        .select("*")
-        .eq("deck_id", deck.id)
-        .order("ordem", { ascending: true });
+      const query = supabase.from("flashcards").select("*").eq("deck_id", deck.id);
+      if (limitePrevia) query.in("id", deck.flashcards.map(card => card.id));
+      const { data: cards, error: erroCards } = await query.order("ordem", { ascending: true });
       if (erroCards) throw erroCards;
 
       // Busca progresso do aluno pra esses cards
@@ -7631,19 +7666,21 @@ function FlashcardTab({ student, turma, dark, palette, textSecondary, cardBg }) 
     );
 
     try {
-      if (progAtual) {
-        await supabase.from("flashcard_progress").update({
-          ...sm2,
-          ultima_avaliacao: avaliacao,
-          atualizado_em: new Date().toISOString(),
-        }).eq("id", progAtual.id);
-      } else {
-        await supabase.from("flashcard_progress").insert({
-          student_id: student.id,
-          flashcard_id: card.id,
-          ...sm2,
-          ultima_avaliacao: avaliacao,
-        });
+      if (!preview) {
+        if (progAtual) {
+          await supabase.from("flashcard_progress").update({
+            ...sm2,
+            ultima_avaliacao: avaliacao,
+            atualizado_em: new Date().toISOString(),
+          }).eq("id", progAtual.id);
+        } else {
+          await supabase.from("flashcard_progress").insert({
+            student_id: student.id,
+            flashcard_id: card.id,
+            ...sm2,
+            ultima_avaliacao: avaliacao,
+          });
+        }
       }
     } catch (e) {
       console.warn("Erro ao salvar progresso:", e.message);
@@ -8064,6 +8101,7 @@ function App() {
   const [papel, setPapel] = useState("aluno");
   const [alunoSelecionado, setAlunoSelecionado] = useState(null);
   const [studentInitialTab, setStudentInitialTab] = useState("home");
+  const [previewStudent, setPreviewStudent] = useState(true);
   const [abaAdmin, setAbaAdmin] = useState("aulasHoje");
   const [verificandoSessao, setVerificandoSessao] = useState(true);
   const [erroAcesso, setErroAcesso] = useState("");
@@ -8071,6 +8109,7 @@ function App() {
   const limparAcesso = () => {
     setAbaAdmin("aulasHoje");
     setStudentInitialTab("home");
+    setPreviewStudent(true);
     setLogado(false);
     setAlunoSelecionado(null);
     setPapel("aluno");
@@ -8143,12 +8182,21 @@ function App() {
     }} />
   </React.Fragment>;
   if (papel === "admin" && !alunoSelecionado) return <AdminPanel onLogout={sair}
-    onSelectStudent={(aluno, tab = "home") => { setStudentInitialTab(tab); setAlunoSelecionado(aluno); }} abaAdmin={abaAdmin} setAbaAdmin={setAbaAdmin} />;
+    onSelectStudent={(aluno, tab = "home") => {
+      setStudentInitialTab(tab);
+      setPreviewStudent(tab === "home" && statusMatricula(aluno) !== "arquivado");
+      setAlunoSelecionado(aluno);
+    }} abaAdmin={abaAdmin} setAbaAdmin={setAbaAdmin} />;
+  const isAdmin = papel === "admin";
+  const canPreview = isAdmin && statusMatricula(alunoSelecionado) !== "arquivado";
+  const preview = canPreview && previewStudent;
   return <React.Fragment>
-    {papel === "aluno" && statusMatricula(alunoSelecionado) === "inativo" && <div className="hub-pause-notice"><b>Que tal retomar seus estudos? 💜</b> Seu Student Hub continua disponível para revisar o que aprendeu. Fale com a Teacher Mari quando estiver pronto!</div>}
-    <StudentDashboard key={alunoSelecionado.id} initialTab={studentInitialTab} onLogout={sair} role={papel} student={alunoSelecionado}
-      onBack={papel === "admin" ? () => setAlunoSelecionado(null) : null}
-      onSwitchStudent={papel === "admin" ? setAlunoSelecionado : null}
+    {(!isAdmin || preview) && statusMatricula(alunoSelecionado) === "inativo" && <div className="hub-pause-notice"><b>Que tal retomar seus estudos? 💜</b> Seu Student Hub continua disponível para revisar o que aprendeu. Fale com a Teacher Mari quando estiver pronto!</div>}
+    <StudentDashboard key={`${alunoSelecionado.id}-${preview}`} initialTab={studentInitialTab}
+      onLogout={sair} role={preview ? "aluno" : papel} student={alunoSelecionado} preview={preview}
+      onBack={isAdmin ? () => setAlunoSelecionado(null) : null}
+      onChangeView={canPreview ? tab => { setStudentInitialTab(tab); setPreviewStudent(v => !v); } : null}
+      onSwitchStudent={isAdmin && !preview ? setAlunoSelecionado : null}
       onStudentUpdated={dados => setAlunoSelecionado(prev => {
         if (!prev) return prev;
         const { turmas, ...resto } = dados;
