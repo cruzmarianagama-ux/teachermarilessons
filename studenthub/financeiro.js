@@ -264,6 +264,7 @@ function FinanceStudent({ student, rows, dark, onReport, preview = false }) {
     (row.tipo_cobranca === "mensalidade" || row.tipo_cobranca === null));
   const current = monthly.find(row => row.status !== "pago") || monthly[0] ||
     [...sorted].reverse().find(row => row.vencimento >= today && row.status === "pendente");
+  const history = sorted.filter(row => row.id !== current?.id);
   const hasOpenPix = rows.some(row => row.metodo_pagamento === "pix" && row.status === "pendente");
   React.useEffect(() => {
     if (!hasOpenPix) return;
@@ -341,21 +342,24 @@ function FinanceStudent({ student, rows, dark, onReport, preview = false }) {
         <h2>{current.mes}</h2>
         <FinanceStatus row={current} today={today} />
       </div>
-      <strong className="finance-amount">{financeMoney.format(current.valor)}</strong>
-      <p>Vencimento em {formatarDataBR(current.vencimento)} · {financeMethods[current.metodo_pagamento]}</p>
+      <p className="finance-current-details">
+        <strong className="finance-amount">{financeMoney.format(current.valor)}</strong>
+        <span>Vencimento em {formatarDataBR(current.vencimento)} · {financeMethods[current.metodo_pagamento]}</span>
+      </p>
       {paymentActions(current)}
     </article>}
     <section>
       <h2>Histórico de pagamentos</h2>
-      {!sorted.length && <p className="finance-note">Nenhuma cobrança cadastrada.</p>}
-      {sorted.map(row => <article key={row.id} className="finance-card">
-        <div className="finance-spread">
-          <strong>{row.mes}</strong>
-          <FinanceStatus row={row} today={today} />
-        </div>
-        <p>{financeMoney.format(row.valor)} · Vencimento em {formatarDataBR(row.vencimento)} · {financeMethods[row.metodo_pagamento]}</p>
-        {row.id !== current?.id && paymentActions(row)}
-      </article>)}
+      {history.length ? <ul className="finance-student-history">
+        {history.map(row => <li key={row.id}>
+          <div className="finance-spread">
+            <strong>{row.mes}</strong>
+            <FinanceStatus row={row} today={today} />
+          </div>
+          <p>{financeMoney.format(row.valor)} · Vencimento em {formatarDataBR(row.vencimento)} · {financeMethods[row.metodo_pagamento]}</p>
+          {paymentActions(row)}
+        </li>)}
+      </ul> : <p className="finance-note">{current ? "Nenhuma cobrança anterior." : "Nenhuma cobrança cadastrada."}</p>}
     </section>
     <section>
       <h2>Meu plano</h2>
