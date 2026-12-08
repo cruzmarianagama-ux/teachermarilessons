@@ -689,7 +689,10 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
     return [period, financeTotals(rowsByMonth.get(period) || [], cashByMonth.get(period) || [], today)];
   }));
   const directory = scopedStudent ? [scopedStudent] : students;
-  const entries = new Map(directory.map(item => [item.id, { id: item.id, name: item.nome, person: item, charges: [] }]));
+  const entries = new Map(directory.filter(item => scopedStudent || statusMatricula(item) === "ativo")
+    .map(item => [item.id, { id: item.id, name: item.nome, person: item, charges: [] }]));
+  const knownIds = new Set(directory.map(item => item.id));
+  const knownClasses = new Set(directory.map(item => item.turma_id).filter(Boolean));
   const byClass = new Map();
   for (const entry of entries.values()) {
     const classId = entry.person.turma_id;
@@ -701,7 +704,7 @@ function FinanceAdmin({ students, scopedStudent, dark, onChanged }) {
     const attached = row.student_id ? [entries.get(row.student_id)].filter(Boolean) : byClass.get(row.turma_id) || [];
     if (attached.length) {
       attached.forEach(entry => entry.charges.push(row));
-    } else {
+    } else if (scopedStudent || (row.student_id ? !knownIds.has(row.student_id) : !knownClasses.has(row.turma_id))) {
       const id = "charge-" + row.id;
       entries.set(id, { id, name: row.student_id ? "Aluno não localizado" : "Turma sem aluno vinculado", charges: [row] });
     }

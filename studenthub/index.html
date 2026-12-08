@@ -66,7 +66,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 </head>
 <body>
 <div id="root"></div>
-<script type="text/babel" src="financeiro.js?v=2"></script>
+<script type="text/babel" src="financeiro.js?v=3"></script>
 <script type="text/babel">
 const { useState } = React;
 
@@ -1720,7 +1720,7 @@ function DiretorioHub({ students, buscar, abrir, atualizar }) {
   }
   const termo = normalizarBusca(buscar.trim());
   const lista = students.filter(aluno =>
-    (!filtro || (filtro === "prazo" ? pertoDoPrazo(aluno) : statusMatricula(aluno) === filtro)) &&
+    (filtro === "prazo" ? pertoDoPrazo(aluno) : statusMatricula(aluno) === filtro) &&
     (!nivel || aluno.nivel === nivel) && (!modalidade || aluno.turmas?.modalidade === modalidade) &&
     normalizarBusca(aluno.nome).includes(termo)
   ).sort((a, b) => ordem === "za" ? b.nome.localeCompare(a.nome, "pt-BR") : a.nome.localeCompare(b.nome, "pt-BR"));
@@ -1758,7 +1758,7 @@ function DiretorioHub({ students, buscar, abrir, atualizar }) {
     {students.some(aluno => pertoDoPrazo(aluno)) && <button className="hub-alert" onClick={() => setFiltro("prazo")}>Revisar pausas próximas do prazo ({students.filter(aluno => pertoDoPrazo(aluno)).length})</button>}
     <div className="hub-filters">
       <select aria-label="Situação da matrícula" value={filtro} onChange={e => setFiltro(e.target.value)}>
-        {Object.entries({ "": "Todos", ativo: "Ativos", inativo: "Inativos", prazo: "Próximos do prazo", arquivado: "Arquivados" }).map(([chave, rotulo]) => <option key={chave} value={chave}>{rotulo}</option>)}
+        {Object.entries({ ativo: "Ativos", inativo: "Inativos", prazo: "Próximos do prazo", arquivado: "Arquivados" }).map(([chave, rotulo]) => <option key={chave} value={chave}>{rotulo}</option>)}
       </select>
       <select aria-label="Nível" value={nivel} onChange={e => setNivel(e.target.value)}><option value="">Todos os níveis</option>{[...new Set(students.map(aluno => aluno.nivel).filter(Boolean))].sort().map(valor => <option key={valor}>{valor}</option>)}</select>
       <select aria-label="Modalidade" value={modalidade} onChange={e => setModalidade(e.target.value)}><option value="">Todas as modalidades</option>{[...new Set(students.map(aluno => aluno.turmas?.modalidade).filter(Boolean))].sort().map(valor => <option key={valor}>{valor}</option>)}</select>
@@ -1855,7 +1855,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
   const [backupAutoStatus, setBackupAutoStatus] = useState(""); // "ok" | "erro" | ""
   const [todosAlunos, setStudents] = useState([]);
   const [erroCargaAlunos, setErroCargaAlunos] = useState("");
-  const students = React.useMemo(()=>todosAlunos.filter(a=>a.enrollment_status==="ativo"),[todosAlunos]);
+  const students = React.useMemo(() => todosAlunos.filter(a => statusMatricula(a) === "ativo"), [todosAlunos]);
   const [carregando, setCarregando] = useState(true);
   const [mostrarForm, setMostrarForm] = useState(false);
   
@@ -1946,7 +1946,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
 
     // Agrupa turmas -> alunos pra poder juntar nome do aluno em cobranças/reposições
     const alunosPorTurma = new Map();
-    (todosAlunos || []).forEach((s) => {
+    students.forEach((s) => {
       if (!s.turma_id) return;
       if (!alunosPorTurma.has(s.turma_id)) alunosPorTurma.set(s.turma_id, []);
       alunosPorTurma.get(s.turma_id).push(s);
@@ -1979,15 +1979,17 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
       console.error(error);
       return [];
     });
+    const alunosAtivosPorId = new Map(students.map(aluno => [aluno.id, aluno]));
+    const cobrancaDeAlunoAtivo = row => row.student_id ? alunosAtivosPorId.has(row.student_id) : alunosPorTurma.has(row.turma_id);
     const infoCobranca = (row) => {
       if (!row.student_id) return infoTurma(row.turma_id);
-      const aluno = todosAlunos.find(item => item.id === row.student_id);
+      const aluno = alunosAtivosPorId.get(row.student_id);
       return { nomes: aluno?.nome, representante: aluno || null, modalidade: aluno?.turmas?.modalidade };
     };
 
     // Pagamentos informados pelo aluno ("Já paguei") aguardando conferência
     setPagamentosAConfirmar((billingData || [])
-      .filter((b) => b.status === "informado")
+      .filter((b) => b.status === "informado" && cobrancaDeAlunoAtivo(b))
       .map((b) => {
         const info = infoCobranca(b);
         return {
@@ -2005,7 +2007,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
       .sort((a, b) => a.nomes.localeCompare(b.nomes)));
 
     const cobrAtrasadas = (billingData || [])
-      .filter((b) => b.status !== "informado")
+      .filter((b) => b.status !== "informado" && cobrancaDeAlunoAtivo(b))
       .filter((b) => b.vencimento && b.vencimento < hojeISO)
       .map((b) => {
         const info = infoCobranca(b);
@@ -2027,6 +2029,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
     // Reposições pendentes — lista detalhada
     const { data: aRepor } = await supabase.from("lessons").select("*").eq("status", "aRepor");
     const reposicoes = (aRepor || [])
+      .filter(lesson => alunosPorTurma.has(lesson.turma_id))
       .map((l) => {
         const info = infoTurma(l.turma_id);
         const diasSemReposicao = Math.floor((new Date(hojeISO + "T00:00:00") - new Date(l.data + "T00:00:00")) / 86400000);
@@ -2126,7 +2129,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
     setAulasAmanha(construirAulas(diaAmanha, amanhaISO));
   };
 
-  useEffect(() => { if (students.length > 0) carregarDashboardAdmin(); }, [students, todosAlunos, tickRelogio]);
+  useEffect(() => { if (!carregando) carregarDashboardAdmin().catch(console.error); }, [students, carregando, tickRelogio]);
 
   // Aniversariantes: extrai do students (que já tem nascimento carregado)
   const aniversariantes = (() => {
@@ -2635,15 +2638,15 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
         )}
 
         {abaAdmin === "certificados" && (
-          <CertificadoAdmin students={todosAlunos} />
+          <CertificadoAdmin students={students} />
         )}
 
         {abaAdmin === "flashcards" && (
-          <FlashcardAdminPanel students={todosAlunos} />
+          <FlashcardAdminPanel students={students} />
         )}
 
         {abaAdmin === "diagnostico" && (
-          <DiagnosticoAdmin students={todosAlunos} />
+          <DiagnosticoAdmin students={students} />
         )}
 
         {abaAdmin === "backup" && (
@@ -2722,7 +2725,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
         )}
 
         {abaAdmin === "proposta" && (
-          <GeradorProposta students={todosAlunos} />
+          <GeradorProposta students={students} />
         )}
 
         {abaAdmin === "calendario" && <CalendarioGeralTML />}
