@@ -1944,6 +1944,11 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
     const { data: calendarRows } = await supabase.from("studenthub_calendar_events").select("*")
       .or(`and(starts_at.gte.${inicio},starts_at.lt.${limite}),and(original_start.gte.${inicio},original_start.lt.${limite})`);
 
+    // Dias bloqueados no calendário geral prevalecem sobre a agenda semanal e eventos sincronizados.
+    const { data: diasBloqueados, error: erroDiasBloqueados } = await supabase.from("dias_sem_aula").select("data").in("data", [hojeISO, amanhaISO]);
+    if (erroDiasBloqueados) throw erroDiasBloqueados;
+    const recessoSet = new Set((diasBloqueados || []).map(d => d.data));
+
     // Agrupa turmas -> alunos pra poder juntar nome do aluno em cobranças/reposições
     const alunosPorTurma = new Map();
     students.forEach((s) => {
@@ -2056,6 +2061,7 @@ function AdminPanel({ onLogout, onSelectStudent, session, abaAdmin, setAbaAdmin 
     });
 
     const construirAulas = (diaSemana, dataISO) => {
+      if (recessoSet.has(dataISO)) return [];
       const lista = [];
       turmasMap.forEach(({ alunos, turma }, turma_id) => {
         if (!turma || !turma.dias_horarios) return;
@@ -4311,7 +4317,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
     if (role !== "admin" && statusMatricula(student) !== "ativo") return null;
     const agora = new Date();
     const candidatas = calendarEvents
-      .filter(event => !event.cancelled && new Date(event.ends_at) > agora)
+      .filter(event => !event.cancelled && !diasSemAula[calendarSlot(event.starts_at).date] && new Date(event.ends_at) > agora)
       .map(event => ({ dataHora: new Date(event.starts_at), evento: event, reagendada: event.reposicao }));
 
     // 1. Todas as aulas com registro no banco (status "agendada" ou "reposicaoAgendada")
@@ -4343,7 +4349,7 @@ function StudentDashboard({ onLogout, role, student, onBack, onSwitchStudent, on
         d.setDate(d.getDate() + offset);
         d.setHours(0, 0, 0, 0);
         const diaSemana = d.getDay();
-        const dataISO = d.toISOString().slice(0, 10);
+        const dataISO = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
         if (turma.data_fim && dataISO > turma.data_fim) break;
         if (diasSemAula[dataISO]) continue;
         const dh = turma.dias_horarios.find((dh) => diasMap[dh.dia] === diaSemana);
