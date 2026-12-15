@@ -233,11 +233,16 @@ function financeAmount(value) {
 
 async function financeUpload(studentId, file, bucket = FINANCE_BUCKET) {
   if (!file) return null;
-  if (file.size > 10 * 1024 * 1024 || await file.slice(0, 5).text() !== "%PDF-") {
+  if (!file.size || file.size > 10 * 1024 * 1024) {
     throw new Error("Selecione um PDF válido de até 10 MB.");
   }
+  // Read the complete PDF before sending; a File/FormData body can arrive empty on iOS.
+  const bytes = await file.arrayBuffer();
+  if (bytes.byteLength !== file.size || new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") {
+    throw new Error("Não foi possível ler o PDF. Selecione o arquivo novamente.");
+  }
   const path = studentId + "/" + crypto.randomUUID() + ".pdf";
-  financeResult(await supabase.storage.from(bucket).upload(path, file, { contentType: "application/pdf" }));
+  financeResult(await supabase.storage.from(bucket).upload(path, bytes, { contentType: "application/pdf", upsert: false }));
   return path;
 }
 
